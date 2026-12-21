@@ -1,0 +1,27 @@
+# ===== 图片转 SMILES 依赖（DECIMER 识别 + RDKit 转换 + Flask 本地网页）=====
+
+# DECIMER 2.8.0：截图 -> SMILES 识别引擎。严格 pin 死小版本：
+# DECIMER 只在特定 TF/Keras 组合上验证过，升小版本有 Keras API 漂移风险。
+decimer==2.8.0
+
+# TensorFlow：DECIMER 声明 >=2.12,<=2.20，但 Windows wheel 只有 cp310-cp313
+# → 这一条决定了本项目只支持 Python 3.10-3.13（setup.bat 会拦截 3.14 并引导装 3.12）。
+# 2.16-2.18 是支持 Python 3.12 且离 DECIMER 2.8 开发年代最近的区间、社区验证最多；
+# 若实机验证报 Keras 相关错误，降级路径见 README「疑难解答」。
+tensorflow>=2.16,<2.19
+
+# RDKit：SMILES <-> molfile(V2000) <-> SVG，以及识别结果校验/规范化。
+# PyPI wheel 覆盖 Python 3.9-3.14，pip 按 venv 的 Python 自动选型。
+rdkit>=2025.3
+
+# Flask：本地网页服务（仅 scripts/app.py 使用）。
+flask>=3.0
+
+# 图内文字标签 OCR（缩写基团核对，可选功能）：纯 CPU onnxruntime，约 100MB。
+# 没装也能跑（app.py 里会优雅跳过）；服务器 2G 内存上默认关：IOSM_LABEL_OCR=0。
+rapidocr_onnxruntime>=1.4
+
+# 以下由 decimer 自动带入，无需显式安装：
+#   opencv-python / pillow-heif / pystow / efficientnet / selfies / pyyaml / h5py
+# numpy 不手动 pin：TF 与 RDKit 各自声明兼容范围，pip 会解出共同满足的版本；
+# 安装后 check_env.py --full 会实际验证 import + 推理，失败时按 README 调整。

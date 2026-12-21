@@ -1,0 +1,37 @@
+# Python environments and caches
+venv/
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+# Secrets and local configuration
+.env
+*.token
+
+# Downloaded model weights and optional third-party engine
+/molscribe_trial/
+*.pth
+*.h5
+*.ckpt
+*.onnx
+
+# Local user data
+/data/collected/
+
+# Generated benchmarks and local test artifacts
+/test_images/bench/
+/test_images/real*/
+/vision_calibre/
+/vision_calib/
+
+# Build / packaging output
+/dist/
+build/
+*.zip
+*.log
+*.tmp
+
+# OS / editor
+.DS_Store
+Thumbs.db

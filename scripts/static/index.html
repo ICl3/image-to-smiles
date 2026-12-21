@@ -1,0 +1,2748 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>图片转 SMILES · 本地结构识别工作台</title>
+  <meta name="description" content="把有机化学结构式截图转换为可编辑的 SMILES 与分子结构：DECIMER + MolScribe 双模型识别，Ketcher 画板核对，导出 ChemDraw 可编辑格式。">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='10' fill='%2312241D'/%3E%3Cpath d='M32 10 51 21v22L32 54 13 43V21z' fill='none' stroke='%23F4F0E7' stroke-width='3'/%3E%3Cpath d='M13 43h38M32 10v22l19 11M32 32 13 21' fill='none' stroke='%23D9977C' stroke-width='2'/%3E%3C/svg%3E">
+  <style>
+    :root {
+      --paper: #F4F0E7;
+      --paper-2: #EAE4D8;
+      --paper-3: #FBF8F1;
+      --ink: #12241D;
+      --ink-2: #2E4238;
+      --muted: #637066;
+      --line: #CDC5B5;
+      --line-strong: #A9A08E;
+      --moss: #23523A;
+      --moss-2: #2F6A49;
+      --moss-pale: #DCE4D5;
+      --sage: #8CA38B;
+      --red: #B54C32;
+      --red-2: #9E3F29;
+      --red-pale: #F1DDD2;
+      --gold: #B59457;
+      --white: #FFFDF8;
+      --display: "Noto Serif SC", "Source Han Serif SC", "Songti SC", "STSong", Palatino, "Palatino Linotype", "Book Antiqua", Georgia, serif;
+      --sans: "Noto Sans SC", "Source Han Sans SC", "Microsoft YaHei", "PingFang SC", "Segoe UI", Arial, sans-serif;
+      --mono: "Cascadia Code", "Cascadia Mono", Consolas, "SFMono-Regular", Menlo, monospace;
+      --shadow: 0 16px 40px rgba(18, 36, 29, .08);
+      --max: 1240px;
+    }
+
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      color: var(--ink);
+      background: var(--paper);
+      font-family: var(--sans);
+      font-size: 14px;
+      line-height: 1.7;
+      -webkit-font-smoothing: antialiased;
+      text-rendering: optimizeLegibility;
+    }
+    body::before {
+      content: "";
+      position: fixed;
+      inset: 0;
+      z-index: -1;
+      pointer-events: none;
+      background-image:
+        linear-gradient(rgba(18, 36, 29, .032) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(18, 36, 29, .032) 1px, transparent 1px);
+      background-size: 32px 32px;
+      -webkit-mask-image: linear-gradient(180deg, rgba(0, 0, 0, .8), transparent 88%);
+      mask-image: linear-gradient(180deg, rgba(0, 0, 0, .8), transparent 88%);
+    }
+    body.modal-open { overflow: hidden; }
+    a { color: inherit; }
+    button, input, select, textarea { font: inherit; }
+    button { cursor: pointer; }
+    ::selection { background: var(--moss); color: #fff; }
+    :focus-visible { outline: 2px solid var(--moss-2); outline-offset: 2px; }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      padding: 10px 17px;
+      border: 1px solid var(--ink);
+      border-radius: 3px;
+      background: transparent;
+      color: var(--ink);
+      font-size: 13px;
+      font-weight: 600;
+      letter-spacing: .02em;
+      line-height: 1.4;
+      text-decoration: none;
+      white-space: nowrap;
+      transition: background .18s ease, color .18s ease, border-color .18s ease;
+    }
+    .btn:hover { background: var(--ink); color: var(--paper); }
+    .btn-primary { background: var(--ink); border-color: var(--ink); color: var(--paper); }
+    .btn-primary:hover { background: var(--moss); border-color: var(--moss); color: #fff; }
+    .btn-primary span { font-family: var(--mono); font-weight: 400; }
+    .btn-lg { padding: 15px 26px; font-size: 15px; }
+    .btn-quiet { background: var(--paper-3); border-color: var(--line); }
+    .btn-quiet:hover { background: var(--paper-2); border-color: var(--line-strong); color: var(--ink); }
+    .btn.danger { color: var(--red-2); }
+    .btn-sm { padding: 7px 12px; font-size: 12px; }
+    .btn:disabled { opacity: .42; cursor: not-allowed; }
+    .btn:disabled:hover { background: transparent; color: var(--ink); }
+    .btn-primary:disabled:hover { background: var(--ink); border-color: var(--ink); color: var(--paper); }
+
+    /* ---------- 说明页 ---------- */
+    .site-header { position: relative; z-index: 10; border-bottom: 1px solid var(--line); }
+    .header-inner {
+      max-width: var(--max);
+      margin: 0 auto;
+      padding: 18px 32px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 24px;
+    }
+    .brand { display: inline-flex; align-items: center; gap: 12px; text-decoration: none; flex: none; }
+    .brand-mark {
+      width: 38px;
+      height: 38px;
+      display: grid;
+      place-items: center;
+      border-radius: 3px;
+      border: 1px solid var(--ink);
+      background: var(--ink);
+      color: var(--paper);
+    }
+    .brand-mark svg { width: 26px; height: 26px; display: block; }
+    .brand-text { display: flex; flex-direction: column; line-height: 1.2; }
+    .brand-text strong { font-family: var(--display); font-size: 20px; font-weight: 700; letter-spacing: .02em; }
+    .brand-text small {
+      margin-top: 4px;
+      font-family: var(--mono);
+      font-size: 9.5px;
+      letter-spacing: .16em;
+      color: var(--muted);
+      text-transform: uppercase;
+    }
+    .site-nav { display: flex; align-items: center; gap: 30px; }
+    .site-nav a {
+      position: relative;
+      padding: 4px 0;
+      color: var(--ink-2);
+      font-size: 13px;
+      letter-spacing: .05em;
+      text-decoration: none;
+    }
+    .site-nav a:hover { color: var(--ink); }
+    .site-nav a:not(.nav-cta)::after {
+      content: "";
+      position: absolute;
+      left: 0;
+      bottom: -2px;
+      width: 0;
+      height: 1px;
+      background: var(--red);
+      transition: width .2s ease;
+    }
+    .site-nav a:not(.nav-cta):hover::after { width: 100%; }
+    .site-nav .nav-cta {
+      flex: none;
+      white-space: nowrap;
+      padding: 9px 18px;
+      border-radius: 3px;
+      background: var(--ink);
+      color: var(--paper);
+      font-family: var(--mono);
+      font-size: 11px;
+      letter-spacing: .08em;
+      text-transform: uppercase;
+    }
+    .site-nav .nav-cta:hover { background: var(--moss); color: #fff; }
+
+    .hero {
+      position: relative;
+      max-width: var(--max);
+      margin: 0 auto;
+      padding: 74px 32px 68px;
+      display: grid;
+      grid-template-columns: minmax(0, 1.12fr) minmax(0, .88fr);
+      gap: 48px;
+      align-items: center;
+    }
+    .eyebrow {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin: 0 0 22px;
+      color: var(--red);
+      font-family: var(--mono);
+      font-size: 10.5px;
+      letter-spacing: .18em;
+      text-transform: uppercase;
+    }
+    .eyebrow-line { display: inline-block; width: 44px; height: 1px; background: currentColor; flex: none; }
+    .hero h1 {
+      margin: 0;
+      color: var(--ink);
+      font-family: var(--display);
+      font-size: clamp(42px, 4vw, 56px);
+      font-weight: 600;
+      line-height: 1.2;
+      letter-spacing: .01em;
+    }
+    .hero h1 .hl {
+      color: var(--red);
+      border-bottom: .12em solid rgba(181, 76, 50, .2);
+      padding-bottom: .02em;
+      white-space: nowrap;
+    }
+    .lede {
+      max-width: 34em;
+      margin: 26px 0 34px;
+      color: var(--ink-2);
+      font-size: 16.5px;
+      line-height: 1.95;
+    }
+    .hero-actions { display: flex; align-items: center; gap: 26px; flex-wrap: wrap; }
+    .text-link {
+      color: var(--ink-2);
+      font-size: 13px;
+      text-decoration: underline;
+      text-decoration-color: var(--line-strong);
+      text-underline-offset: 4px;
+    }
+    .text-link:hover { color: var(--red); }
+    .hero-fineprint {
+      margin: 22px 0 0;
+      color: var(--muted);
+      font-family: var(--mono);
+      font-size: 10.5px;
+      letter-spacing: .03em;
+    }
+    .hero-art { position: relative; min-width: 0; }
+    .specimen {
+      margin: 0;
+      padding: 0;
+      border: 1px solid var(--line);
+      background: var(--paper-3);
+      box-shadow: var(--shadow);
+      transform: rotate(.4deg);
+    }
+    .specimen-top {
+      display: flex;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 11px 16px;
+      border-bottom: 1px solid var(--line);
+      color: var(--muted);
+      font-family: var(--mono);
+      font-size: 9.5px;
+      letter-spacing: .1em;
+    }
+    .specimen-pair {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 22px minmax(0, 1fr);
+      align-items: center;
+      padding: 18px 16px 10px;
+    }
+    .specimen-frame { position: relative; min-width: 0; border: 1px solid var(--line); background: #fff; }
+    .specimen-frame img { display: block; width: 100%; height: auto; aspect-ratio: 5 / 4.2; object-fit: contain; }
+    .frame-tag {
+      position: absolute;
+      top: 8px;
+      left: 10px;
+      z-index: 1;
+      padding: 2px 5px;
+      background: rgba(255, 255, 255, .88);
+      color: var(--muted);
+      font-family: var(--mono);
+      font-size: 9px;
+      letter-spacing: .08em;
+    }
+    .specimen-arrow { display: grid; place-items: center; color: var(--red); font-family: var(--mono); font-size: 17px; }
+    .specimen figcaption { padding: 0 16px 14px; color: var(--muted); font-size: 11px; }
+    .hero-stamp {
+      position: absolute;
+      right: 6px;
+      bottom: -26px;
+      width: 122px;
+      min-height: 78px;
+      padding: 12px 14px;
+      border: 1px solid var(--red);
+      background: var(--paper);
+      color: var(--red);
+      box-shadow: 3px 4px 0 rgba(18, 36, 29, .08);
+      transform: rotate(2.5deg);
+      font-family: var(--display);
+      font-size: 13px;
+      line-height: 1.6;
+      text-align: center;
+    }
+    .hero-stamp::before {
+      content: "NOTE";
+      display: block;
+      margin-bottom: 5px;
+      font-family: var(--mono);
+      font-size: 8px;
+      letter-spacing: .2em;
+    }
+
+    .fact-strip {
+      max-width: var(--max);
+      margin: 0 auto;
+      padding: 0 32px;
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      border-top: 1px solid var(--line);
+      border-bottom: 1px solid var(--line);
+    }
+    .fact { display: flex; gap: 14px; align-items: flex-start; padding: 20px 22px 20px 0; border-right: 1px solid var(--line); }
+    .fact + .fact { padding-left: 22px; }
+    .fact:last-child { border-right: none; padding-right: 0; }
+    .fact-no { flex: none; margin-top: 3px; color: var(--red); font-family: var(--mono); font-size: 10px; letter-spacing: .1em; }
+    .fact strong { display: block; margin-bottom: 4px; font-size: 13.5px; letter-spacing: .02em; }
+    .fact small { display: block; color: var(--muted); font-family: var(--mono); font-size: 9.5px; letter-spacing: .05em; }
+
+    .section { max-width: var(--max); margin: 0 auto; padding: 96px 32px; }
+    .section-head {
+      display: grid;
+      grid-template-columns: 70px minmax(0, 1fr);
+      gap: 24px;
+      align-items: start;
+      margin-bottom: 44px;
+    }
+    .section-index { padding-top: 8px; color: var(--red); font-family: var(--mono); font-size: 11px; letter-spacing: .12em; }
+    .section-head .eyebrow { margin-bottom: 14px; }
+    .section-head h2 {
+      margin: 0;
+      color: var(--ink);
+      font-family: var(--display);
+      font-size: clamp(32px, 3.6vw, 46px);
+      font-weight: 500;
+      line-height: 1.25;
+      letter-spacing: .01em;
+    }
+    .steps {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      border-top: 1px solid var(--line);
+      border-bottom: 1px solid var(--line);
+    }
+    .step { padding: 30px 28px 30px 0; border-right: 1px solid var(--line); }
+    .step + .step { padding-left: 28px; }
+    .step:last-child { border-right: none; padding-right: 0; }
+    .step-no { display: block; margin-bottom: 24px; color: var(--red); font-family: var(--mono); font-size: 11px; letter-spacing: .12em; }
+    .step h3 { margin: 0 0 14px; font-family: var(--display); font-size: 24px; font-weight: 600; }
+    .step p { margin: 0 0 18px; color: var(--ink-2); font-size: 13.5px; line-height: 1.85; }
+    .step-tip {
+      display: block;
+      padding-top: 12px;
+      border-top: 1px dashed var(--line);
+      color: var(--muted);
+      font-family: var(--mono);
+      font-size: 10px;
+      letter-spacing: .03em;
+    }
+
+    .limits-band { padding: 84px 32px; background: var(--ink); color: var(--paper); }
+    .limits-inner { max-width: var(--max); margin: 0 auto; }
+    .section-head.on-dark .eyebrow,
+    .section-head.on-dark .section-index { color: #D9977C; }
+    .limits-grid { display: grid; grid-template-columns: 1.12fr .94fr .94fr; gap: 28px; align-items: stretch; }
+    .limit-copy p { max-width: 24em; margin: 24px 0 0; color: #CBD6C9; font-size: 14px; line-height: 1.9; }
+    .limit-card { padding: 22px 22px 24px; border: 1px solid rgba(244, 240, 231, .22); background: rgba(244, 240, 231, .04); }
+    .limit-card h3 { margin: 0 0 16px; color: var(--paper); font-family: var(--display); font-size: 20px; font-weight: 500; }
+    .limit-card ul { margin: 0; padding: 0; list-style: none; }
+    .limit-card li { position: relative; padding-left: 16px; color: #D8E0D4; font-size: 12.5px; line-height: 1.9; }
+    .limit-card li::before { content: "—"; position: absolute; left: 0; color: #89A38F; }
+    .chip-row { display: flex; flex-wrap: wrap; gap: 7px; margin-bottom: 16px; }
+    .chip-row span {
+      padding: 3px 8px;
+      border: 1px solid rgba(217, 151, 124, .55);
+      color: #E7B29B;
+      font-family: var(--mono);
+      font-size: 11px;
+    }
+    .limit-card p { margin: 0; color: #CBD6C9; font-size: 12.5px; line-height: 1.8; }
+    .limits-foot {
+      margin-top: 32px;
+      padding-top: 20px;
+      border-top: 1px solid rgba(244, 240, 231, .18);
+      color: #9DB09F;
+      font-family: var(--mono);
+      font-size: 10.5px;
+      line-height: 1.8;
+      letter-spacing: .03em;
+    }
+    .limits-foot b { color: #E7B29B; font-weight: 400; }
+
+    .faq-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      column-gap: 56px;
+      border-top: 1px solid var(--line);
+    }
+    .faq-item { padding: 22px 0; border-bottom: 1px solid var(--line); }
+    .faq-item summary {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 24px;
+      list-style: none;
+      cursor: pointer;
+      font-family: var(--display);
+      font-size: 18px;
+      font-weight: 600;
+      line-height: 1.5;
+    }
+    .faq-item summary::-webkit-details-marker { display: none; }
+    .faq-item summary::after { content: "+"; flex: none; color: var(--red); font-family: var(--mono); font-size: 17px; font-weight: 400; line-height: 1.4; }
+    .faq-item[open] summary::after { content: "−"; }
+    .faq-item p { max-width: 33em; margin: 14px 0 4px; color: var(--ink-2); font-size: 13px; line-height: 1.9; }
+
+    .final-cta { padding: 54px 32px; background: var(--red); color: #FFF8EF; }
+    .final-inner { max-width: var(--max); margin: 0 auto; display: flex; justify-content: space-between; align-items: center; gap: 40px; }
+    .final-cta .eyebrow { margin-bottom: 15px; color: rgba(255, 248, 239, .72); }
+    .final-cta h2 { margin: 0; font-family: var(--display); font-size: clamp(30px, 3.6vw, 46px); font-weight: 500; line-height: 1.28; }
+    .final-cta .btn-primary { border-color: var(--paper); background: var(--paper); color: var(--ink); }
+    .final-cta .btn-primary:hover { border-color: #fff; background: #fff; color: var(--ink); }
+    .site-footer { padding: 22px 32px; background: var(--ink); color: #A9B9AA; }
+    .footer-inner {
+      max-width: var(--max);
+      margin: 0 auto;
+      display: flex;
+      justify-content: space-between;
+      gap: 24px;
+      flex-wrap: wrap;
+      font-family: var(--mono);
+      font-size: 10px;
+      letter-spacing: .05em;
+    }
+
+    /* ---------- 工作台 ---------- */
+    .view-workbench { min-height: 100vh; }
+    .wb-bar { position: sticky; top: 0; z-index: 50; border-bottom: 1px solid var(--line); background: var(--paper); }
+    .wb-bar-inner {
+      max-width: var(--max);
+      margin: 0 auto;
+      padding: 12px 32px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 20px;
+    }
+    .brand-small .brand-mark { width: 32px; height: 32px; }
+    .brand-small .brand-mark svg { width: 22px; height: 22px; }
+    .brand-small .brand-text strong { font-size: 17px; }
+    .brand-small .brand-text small { font-size: 8.5px; }
+    .wb-bar-right { display: flex; align-items: center; gap: 22px; }
+    .engine-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 5px 11px;
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      background: var(--paper-3);
+      color: var(--ink-2);
+      font-family: var(--mono);
+      font-size: 10px;
+      letter-spacing: .04em;
+      white-space: nowrap;
+    }
+    .engine-pill .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--line-strong); }
+    .engine-pill.ready .dot { background: #3E7A54; }
+    .engine-pill.loading .dot { background: var(--gold); animation: pulse 1.4s infinite; }
+    .engine-pill.failed .dot { background: var(--red); }
+    .wb-link {
+      padding-bottom: 2px;
+      border-bottom: 1px solid var(--line-strong);
+      color: var(--ink-2);
+      font-size: 12px;
+      text-decoration: none;
+    }
+    .wb-link:hover { color: var(--red); border-color: var(--red); }
+    .wb-main { max-width: var(--max); margin: 0 auto; padding: 46px 32px 70px; }
+    .wb-heading {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-end;
+      gap: 32px;
+      margin-bottom: 28px;
+    }
+    .wb-heading .eyebrow { margin-bottom: 12px; }
+    .wb-heading h1 {
+      margin: 0 0 8px;
+      font-family: var(--display);
+      font-size: clamp(30px, 3.4vw, 44px);
+      font-weight: 500;
+      line-height: 1.22;
+    }
+    .wb-sub { margin: 0; color: var(--muted); font-size: 13px; }
+    .mode-box { display: flex; flex-direction: column; gap: 6px; min-width: 245px; }
+    .mode-box > span {
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      color: var(--muted);
+      font-family: var(--mono);
+      font-size: 10px;
+      letter-spacing: .08em;
+    }
+    .mode-box small { color: var(--muted); font-family: var(--sans); font-size: 10px; letter-spacing: 0; }
+    .select-wrap { position: relative; display: block; }
+    .select-wrap::after {
+      content: "⌄";
+      position: absolute;
+      right: 10px;
+      top: 50%;
+      transform: translateY(-58%);
+      pointer-events: none;
+      color: var(--muted);
+      font-size: 13px;
+    }
+    select {
+      width: 100%;
+      appearance: none;
+      -webkit-appearance: none;
+      padding: 9px 30px 9px 11px;
+      border: 1px solid var(--line);
+      border-radius: 3px;
+      background: #FFFDF8;
+      color: var(--ink);
+      font-size: 12px;
+      line-height: 1.4;
+    }
+    select:disabled { color: var(--muted); }
+
+    .wb-grid { display: grid; grid-template-columns: minmax(0, .92fr) minmax(0, 1.08fr); gap: 20px; align-items: stretch; }
+    .panel {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      padding: 22px;
+      border: 1px solid var(--line);
+      background: var(--paper-3);
+    }
+    .panel-head { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 18px; }
+    .panel-no { flex: none; padding-top: 4px; color: var(--red); font-family: var(--mono); font-size: 10px; letter-spacing: .08em; }
+    .panel-head h2 { margin: 0 0 3px; font-family: var(--display); font-size: 21px; font-weight: 600; line-height: 1.35; }
+    .panel-head p { margin: 0; color: var(--muted); font-size: 11.5px; line-height: 1.65; }
+    .panel-title-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; width: 100%; }
+    .status-chip {
+      flex: none;
+      padding: 4px 9px;
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      background: var(--paper);
+      color: var(--muted);
+      font-family: var(--mono);
+      font-size: 9.5px;
+      letter-spacing: .04em;
+      white-space: nowrap;
+    }
+    .status-chip.busy { border-color: #DCC9A1; background: #F8F1E2; color: #886119; }
+    .status-chip.ok { border-color: #B7CBB9; background: #EEF4EC; color: var(--moss); }
+    .status-chip.info { border-color: var(--line-strong); background: var(--paper-3); color: var(--ink-2); }
+    .status-chip.warn { border-color: #D8B3A4; background: var(--red-pale); color: var(--red-2); }
+    .status-chip.error { border-color: var(--red); background: var(--red); color: #fff; }
+
+    .dropzone {
+      position: relative;
+      display: flex;
+      flex: 1 1 auto;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+      min-height: 330px;
+      max-height: 520px;
+      padding: 18px;
+      overflow: hidden;
+      border: 1px dashed var(--line-strong);
+      border-radius: 2px;
+      background: var(--paper);
+      color: inherit;
+      text-align: center;
+      transition: border-color .18s ease, background .18s ease;
+    }
+    .dropzone:hover { border-color: var(--moss); background: #FFFDF8; }
+    .dropzone.dragover { border-color: var(--red); background: var(--red-pale); }
+    .dropzone.has-img { padding: 12px; border-style: solid; border-color: var(--line); background: #fff; }
+    .dz-empty { display: flex; flex-direction: column; align-items: center; gap: 8px; color: var(--muted); pointer-events: none; }
+    .dz-empty svg { width: 46px; height: 46px; margin-bottom: 6px; color: var(--line-strong); }
+    .dz-empty strong { color: var(--ink-2); font-family: var(--display); font-size: 18px; font-weight: 500; }
+    .dz-empty span { font-family: var(--mono); font-size: 10px; letter-spacing: .03em; }
+    #origImg { display: block; width: auto; max-width: 100%; height: auto; max-height: 450px; object-fit: contain; cursor: zoom-in; }
+    .dz-change {
+      position: absolute;
+      right: 10px;
+      bottom: 10px;
+      padding: 4px 8px;
+      border: 1px solid var(--line);
+      background: rgba(244, 240, 231, .94);
+      color: var(--ink-2);
+      font-family: var(--mono);
+      font-size: 9.5px;
+      pointer-events: none;
+    }
+    .img-tools { display: flex; gap: 8px; margin-top: 10px; }
+    .panel-note { margin: 14px 0 0; color: var(--muted); font-family: var(--mono); font-size: 9.5px; line-height: 1.75; letter-spacing: .02em; }
+
+    .board-stage {
+      position: relative;
+      height: clamp(340px, 54vh, 580px);
+      min-height: 320px;
+      overflow: hidden;
+      border: 1px solid var(--line);
+      background: #fff;
+    }
+    #ketcher-root { position: relative; width: 100%; height: 100%; }
+    .board-overlay {
+      position: absolute;
+      inset: 0;
+      z-index: 6;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      padding: 20px;
+      background: rgba(251, 248, 241, .92);
+      color: var(--muted);
+      font-family: var(--mono);
+      font-size: 10.5px;
+      letter-spacing: .03em;
+      text-align: center;
+    }
+    .spinner { width: 30px; height: 30px; border: 2px solid var(--line); border-top-color: var(--red); border-radius: 50%; animation: spin 1s linear infinite; }
+    .render-box { position: absolute; inset: 0; z-index: 5; display: flex; align-items: center; justify-content: center; overflow: auto; background: #fff; }
+    .render-box svg { width: auto !important; height: auto !important; max-height: 100%; }
+    .board-fail {
+      position: absolute;
+      inset: 0;
+      z-index: 7;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      padding: 24px;
+      background: var(--paper-3);
+      text-align: center;
+    }
+    .board-fail strong { font-family: var(--display); font-size: 19px; }
+    .board-fail p { max-width: 32em; margin: 0; color: var(--muted); font-size: 11.5px; line-height: 1.7; }
+    .board-fail code { font-family: var(--mono); font-size: 10px; }
+    .fail-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+    .board-fail[hidden] { display: none !important; }
+    .tip-row { display: flex; align-items: flex-start; gap: 12px; margin: 10px 0 16px; }
+    .board-tip { flex: 1; min-height: 38px; margin: 0; color: var(--muted); font-size: 11.5px; line-height: 1.7; }
+    .board-tip.warn { color: var(--red-2); }
+    .tip-row .btn { flex: none; margin-top: 2px; }
+
+    .smiles-field { margin-bottom: 10px; }
+    .field-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; gap: 12px; }
+    .field-head label { color: var(--ink-2); font-family: var(--mono); font-size: 10px; letter-spacing: .08em; }
+    .field-head span { color: var(--muted); font-size: 10px; }
+    .smiles-line { display: flex; align-items: stretch; gap: 8px; }
+    #smiles {
+      flex: 1;
+      min-width: 0;
+      min-height: 56px;
+      padding: 10px 11px;
+      resize: vertical;
+      border: 1px solid var(--line);
+      border-radius: 3px;
+      background: #fff;
+      color: var(--ink);
+      font-family: var(--mono);
+      font-size: 12.5px;
+      line-height: 1.6;
+      outline: none;
+    }
+    #smiles:focus { border-color: var(--moss-2); box-shadow: 0 0 0 3px rgba(47, 106, 73, .1); }
+    #smiles.invalid { border-color: var(--red); background: #FCF3EE; }
+    .recog-meta { min-height: 20px; margin-bottom: 10px; color: var(--muted); font-family: var(--mono); font-size: 10px; line-height: 1.7; }
+
+    .error-box { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 12px; padding: 12px; border: 1px solid #D8B3A4; border-radius: 3px; background: var(--red-pale); }
+    .error-icon { display: grid; place-items: center; flex: none; width: 22px; height: 22px; border-radius: 50%; background: var(--red); color: #fff; font-family: var(--mono); font-size: 12px; font-weight: 700; }
+    .error-copy { flex: 1; min-width: 0; }
+    .error-copy strong { display: block; color: var(--red-2); font-size: 12px; }
+    .error-copy p { margin: 3px 0 0; color: var(--ink-2); font-size: 11px; line-height: 1.65; word-break: break-word; }
+
+    .warn-stack { display: flex; flex-direction: column; gap: 7px; margin-bottom: 14px; }
+    .warn-stack:empty { display: none; }
+    .warn-item { padding: 8px 10px; border: 1px solid #DDD0B3; border-radius: 3px; background: #F8F2E5; color: #5C4A2A; font-size: 11px; line-height: 1.7; }
+    .warn-item.candidate { border-color: var(--line); background: var(--paper); color: var(--ink-2); }
+    .candidate-label { font-size: 11px; line-height: 1.7; }
+    .candidate-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 7px; }
+    .candidate-row code { padding: 2px 6px; border: 1px solid var(--line); background: #fff; font-family: var(--mono); font-size: 10.5px; word-break: break-all; }
+
+    .gate { display: flex; justify-content: space-between; align-items: center; gap: 18px; margin-bottom: 14px; padding: 13px 14px; border: 1px solid #B7CBB9; border-radius: 3px; background: #EEF4EC; }
+    .gate > div { min-width: 0; }
+    .gate strong { display: block; font-family: var(--display); font-size: 16px; font-weight: 600; }
+    .gate p { margin: 3px 0 0; color: var(--muted); font-size: 10.5px; line-height: 1.65; }
+    .gate.done { background: #F1F5EE; }
+
+    .export-panel { display: flex; flex-direction: column; gap: 10px; margin-top: 4px; padding-top: 16px; border-top: 1px solid var(--line); }
+    .export-title { display: flex; justify-content: space-between; gap: 12px; color: var(--red); font-family: var(--mono); font-size: 9.5px; letter-spacing: .08em; }
+    .export-title span:last-child { color: var(--muted); letter-spacing: .02em; }
+    .export-group { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; }
+    .export-label { flex: none; width: 54px; color: var(--muted); font-family: var(--mono); font-size: 9.5px; letter-spacing: .05em; }
+    .btn-row { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
+    .copy-hint { min-height: 16px; color: var(--moss); font-family: var(--mono); font-size: 10px; }
+
+    .more { margin-top: 14px; padding-top: 12px; border-top: 1px dashed var(--line); }
+    .more summary { display: flex; justify-content: space-between; gap: 12px; list-style: none; cursor: pointer; color: var(--muted); font-family: var(--mono); font-size: 10px; letter-spacing: .04em; }
+    .more summary::-webkit-details-marker { display: none; }
+    .more summary::after { content: "+"; color: var(--red); font-size: 13px; }
+    .more[open] summary::after { content: "−"; }
+    .more summary span { opacity: .85; }
+    .more-body { display: flex; flex-direction: column; gap: 12px; padding-top: 14px; }
+    .more-hint { margin: 0; color: var(--muted); font-size: 10.5px; line-height: 1.7; }
+    .more-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+    .props-meta { color: var(--muted); font-family: var(--mono); font-size: 9.5px; }
+    .props-box { overflow: hidden; border: 1px solid var(--line); border-radius: 3px; background: var(--paper); }
+    .props-table { width: 100%; border-collapse: collapse; }
+    .props-table td { padding: 6px 10px; border-bottom: 1px solid var(--line); font-size: 11px; }
+    .props-table tr:last-child td { border-bottom: none; }
+    .props-table td:first-child { width: 42%; color: var(--muted); }
+    .props-table td:last-child { font-family: var(--mono); font-size: 10.5px; word-break: break-all; }
+    .raw { padding: 8px 10px; border: 1px solid var(--line); border-radius: 3px; background: var(--paper); font-size: 10px; }
+    .raw summary { color: var(--muted); font-family: var(--mono); font-size: 9.5px; }
+    .raw pre { margin: 8px 0 0; color: var(--ink-2); font-family: var(--mono); font-size: 10px; white-space: pre-wrap; word-break: break-all; }
+    .more-actions { display: flex; justify-content: flex-end; }
+    .wb-footnote { margin: 24px 0 0; color: var(--muted); font-family: var(--mono); font-size: 9.5px; line-height: 1.8; letter-spacing: .03em; text-align: center; }
+
+    .toasts {
+      position: fixed;
+      left: 50%;
+      bottom: 26px;
+      z-index: 1100;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+      width: min(90vw, 430px);
+      transform: translateX(-50%);
+      pointer-events: none;
+    }
+    .toast {
+      max-width: 100%;
+      padding: 10px 16px;
+      border-radius: 3px;
+      background: var(--ink);
+      color: var(--paper);
+      box-shadow: 0 8px 24px rgba(18, 36, 29, .18);
+      font-size: 12px;
+      line-height: 1.6;
+      animation: toastIn .2s ease-out;
+    }
+    .toast.ok { background: var(--moss); }
+    .toast.warn { background: #7A5B1F; }
+    .toast.err { background: var(--red-2); }
+
+    .lightbox { position: fixed; inset: 0; z-index: 1200; display: flex; align-items: center; justify-content: center; padding: 30px; background: rgba(14, 25, 20, .9); cursor: zoom-out; }
+    #lightboxImg { max-width: none; border: 1px solid rgba(255, 255, 255, .16); background: #fff; box-shadow: 0 20px 60px rgba(0, 0, 0, .35); cursor: default; user-select: none; }
+    .lightbox-close {
+      position: absolute;
+      top: 18px;
+      right: 22px;
+      width: 36px;
+      height: 36px;
+      border: 1px solid rgba(255, 255, 255, .35);
+      border-radius: 50%;
+      background: transparent;
+      color: #fff;
+      font-size: 22px;
+      line-height: 1;
+    }
+    .lightbox-close:hover { background: rgba(255, 255, 255, .12); }
+    .lightbox-hint {
+      position: absolute;
+      bottom: 18px;
+      left: 50%;
+      transform: translateX(-50%);
+      color: rgba(255, 255, 255, .65);
+      font-family: var(--mono);
+      font-size: 9.5px;
+      letter-spacing: .05em;
+      white-space: nowrap;
+    }
+
+    @keyframes spin { to { transform: rotate(360deg); } }
+    @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
+    @keyframes toastIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+
+    @media (max-width: 1080px) {
+      .hero { grid-template-columns: 1fr; gap: 48px; padding-top: 56px; }
+      .hero-copy { max-width: 760px; }
+      .hero-art { max-width: 660px; }
+      .fact-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .fact:nth-child(2) { border-right: none; }
+      .fact:nth-child(-n + 2) { border-bottom: 1px solid var(--line); }
+      .limits-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .limit-copy { grid-column: 1 / -1; }
+      .wb-grid { grid-template-columns: minmax(0, 1fr); }
+      .dropzone { min-height: 260px; }
+    }
+
+    @media (max-width: 760px) {
+      .header-inner { padding: 14px 20px; }
+      .site-nav { gap: 16px; }
+      .site-nav a:not(.nav-cta) { display: none; }
+      .hero { padding: 44px 20px 48px; }
+      .hero h1 { font-size: clamp(33px, 8.7vw, 44px); }
+      .lede { margin: 22px 0 28px; font-size: 15px; }
+      .hero-stamp { display: none; }
+      .specimen-pair { padding: 12px 10px 8px; }
+      .specimen-top { padding: 9px 10px; font-size: 8.5px; }
+      .frame-tag { top: 5px; left: 6px; font-size: 8px; }
+      .fact-strip { grid-template-columns: 1fr; padding: 0 20px; }
+      .fact { padding: 16px 0; border-right: none; border-bottom: 1px solid var(--line); }
+      .fact + .fact { padding-left: 0; }
+      .fact:last-child { border-bottom: none; }
+      .section { padding: 64px 20px; }
+      .section-head { grid-template-columns: 1fr; gap: 8px; margin-bottom: 30px; }
+      .section-index { padding-top: 0; }
+      .steps { grid-template-columns: 1fr; }
+      .step { padding: 22px 0; border-right: none; border-bottom: 1px solid var(--line); }
+      .step + .step { padding-left: 0; }
+      .step:last-child { border-bottom: none; }
+      .step h3 { font-size: 22px; }
+      .limits-band { padding: 60px 20px; }
+      .limits-grid { grid-template-columns: 1fr; }
+      .limit-copy p { font-size: 13px; }
+      .faq-grid { grid-template-columns: 1fr; }
+      .final-cta { padding: 40px 20px; }
+      .final-inner { flex-direction: column; align-items: flex-start; gap: 26px; }
+      .site-footer { padding: 18px 20px; }
+      .footer-inner { flex-direction: column; gap: 6px; }
+      .wb-bar-inner { padding: 10px 20px; }
+      .brand-small .brand-text strong { font-size: 15px; }
+      .brand-small .brand-text small { display: none; }
+      .wb-bar-right { gap: 12px; }
+      .wb-link { font-size: 11px; }
+      .engine-pill { padding: 4px 8px; font-size: 9px; }
+      .wb-main { padding: 30px 16px 46px; }
+      .wb-heading { flex-direction: column; align-items: stretch; gap: 20px; }
+      .mode-box { width: 100%; min-width: 0; }
+      .panel { padding: 16px; }
+      .panel-head { gap: 8px; }
+      .panel-head h2 { font-size: 19px; }
+      .board-stage { height: clamp(300px, 50vh, 430px); min-height: 280px; }
+      .gate { flex-direction: column; align-items: stretch; }
+      .gate .btn { width: 100%; }
+      .export-group { align-items: flex-start; gap: 7px; }
+      .export-label { width: 100%; }
+      .smiles-line { flex-direction: column; }
+      .smiles-line .btn { align-self: flex-end; }
+      .toasts { bottom: 16px; }
+      .lightbox { padding: 12px; }
+      .lightbox-hint { font-size: 8.5px; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      * { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+    }
+  </style>
+</head>
+<body>
+  <!-- ==================== 说明页 ==================== -->
+  <div id="view-home">
+    <header class="site-header">
+      <div class="header-inner">
+        <a class="brand" href="#home" aria-label="回到说明页">
+          <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="1.5">
+              <path d="M20 5.5 32.5 12.8v14.4L20 34.5 7.5 27.2V12.8z"/>
+              <path d="M7.5 27.2h25M20 5.5v14.5l12.5 7.2M20 20 7.5 12.8" stroke-width="1"/>
+            </svg>
+          </span>
+          <span class="brand-text">
+            <strong>图片转 SMILES</strong>
+            <small>Local structure workbench</small>
+          </span>
+        </a>
+        <nav class="site-nav" aria-label="页面导航">
+          <a href="#how">怎么用</a>
+          <a href="#limits">识别边界</a>
+          <a href="#faq">常见问题</a>
+          <a class="nav-cta" href="#workbench">打开工作台 →</a>
+        </nav>
+      </div>
+    </header>
+
+    <main>
+      <section class="hero">
+        <div class="hero-copy">
+          <p class="eyebrow"><span class="eyebrow-line"></span> Local OCSR / 2026</p>
+          <h1>把一张结构式截图，<br>变成<span class="hl">可编辑</span>的分子。</h1>
+          <p class="lede">粘贴截图，自动得到 SMILES 与可编辑画板。核对无误后，再导出 ChemDraw 可用的 mol / CDXML，或按期刊尺寸出图。</p>
+          <div class="hero-actions">
+            <a class="btn btn-primary btn-lg" href="#workbench">开始识别 <span>→</span></a>
+            <a class="text-link" href="#how">先看怎么用</a>
+          </div>
+          <p class="hero-fineprint">不需要先选功能。放图之后，识别会自动开始。</p>
+        </div>
+
+        <div class="hero-art">
+          <figure class="specimen">
+            <div class="specimen-top">
+              <span>SPECIMEN / 01</span>
+              <span>ASPIRIN · C₉H₈O₄</span>
+            </div>
+            <div class="specimen-pair">
+              <div class="specimen-frame">
+                <span class="frame-tag">输入 · 截图</span>
+                <img src="static/example-aspirin-input.png" alt="阿司匹林结构式截图示例" width="500" height="420">
+              </div>
+              <div class="specimen-arrow" aria-hidden="true">→</div>
+              <div class="specimen-frame">
+                <span class="frame-tag">输出 · 可编辑</span>
+                <img src="static/example-aspirin-output.svg" alt="识别后生成的阿司匹林结构" width="500" height="420">
+              </div>
+            </div>
+            <figcaption>示例 · 阿司匹林。真实使用时请在画板里核对结构。</figcaption>
+          </figure>
+          <div class="hero-stamp" aria-hidden="true">图片只留在<br>当前运行环境</div>
+        </div>
+      </section>
+
+      <section class="fact-strip" aria-label="功能概览">
+        <div class="fact"><span class="fact-no">01</span><div><strong id="factModelTitle">双模型交叉</strong><small id="factModelSub">DECIMER × MolScribe</small></div></div>
+        <div class="fact"><span class="fact-no">02</span><div><strong>画板即时编辑</strong><small>Ketcher · 本地运行</small></div></div>
+        <div class="fact"><span class="fact-no">03</span><div><strong>ChemDraw 可编辑</strong><small>mol / CDXML</small></div></div>
+        <div class="fact"><span class="fact-no">04</span><div><strong>期刊尺寸出图</strong><small>SVG / PNG · mm × dpi</small></div></div>
+      </section>
+
+      <section id="how" class="section">
+        <header class="section-head">
+          <span class="section-index">01</span>
+          <div>
+            <p class="eyebrow">How it works</p>
+            <h2>三步，把识别结果用起来。</h2>
+          </div>
+        </header>
+        <div class="steps">
+          <article class="step">
+            <span class="step-no">01</span>
+            <h3>放进截图</h3>
+            <p>Ctrl+V 粘贴、拖入，或点击选择文件。只放一个分子，尽量裁掉图注和箭头。</p>
+            <span class="step-tip">放进去后自动识别，不需要再点“识别”。</span>
+          </article>
+          <article class="step">
+            <span class="step-no">02</span>
+            <h3>在画板核对</h3>
+            <p>识别结果会直接进入画板。缩写被读错、片段少了一部分？在画板上改，SMILES 会跟着更新。</p>
+            <span class="step-tip">看到“换成 Ph / TBS / Ts”之类的候选按钮，点一下更快。</span>
+          </article>
+          <article class="step">
+            <span class="step-no">03</span>
+            <h3>确认后导出</h3>
+            <p>对照原图确认无误，点一次“核对无误”，导出区才会出现。改过结构，就要重新确认。</p>
+            <span class="step-tip">CDXML 给 ChemDraw 原生编辑；PNG 按期刊栏宽输出。</span>
+          </article>
+        </div>
+      </section>
+
+      <section id="limits" class="limits-band">
+        <div class="limits-inner">
+          <header class="section-head on-dark">
+            <span class="section-index">02</span>
+            <div>
+              <p class="eyebrow">Before you trust it</p>
+              <h2>识别是草案，不是判决。</h2>
+            </div>
+          </header>
+          <div class="limits-grid">
+            <div class="limit-copy">
+              <p>这个工具把“读图”和“画图”接起来，但最后一步仍然需要化学系的你来看。尤其是论文里大量使用的缩写，模型有时会把标签字母当成元素符号。</p>
+            </div>
+            <div class="limit-card">
+              <h3>这些情况，通常没问题</h3>
+              <ul>
+                <li>教科书、论文或 ChemDraw 导出的印刷体结构</li>
+                <li>白底、线条清楚、截图里只有一个分子</li>
+                <li>常见元素、官能团和标准缩写</li>
+                <li>需要小修小改，直接在画板上动手</li>
+              </ul>
+            </div>
+            <div class="limit-card">
+              <h3>这些缩写，请多看一眼</h3>
+              <div class="chip-row" aria-label="容易识别错的缩写">
+                <span>OMe</span><span>Ph</span><span>Et</span><span>NMe2</span><span>NO2</span><span>NH2</span><span>TBS</span><span>Ts</span><span>Bpin</span>
+              </div>
+              <p>模型可能把 Ph 读成 [Pb]、TBS 读成 [Sb]。识别后会给出提示和候选修复；如果没读到某个标签，就对照原图在画板上补。</p>
+            </div>
+          </div>
+          <p class="limits-foot">记住：<b>先看原图，再看画板，最后才导出。</b>确认按钮会留下一次人工核对的记录，但不会替你判断化学上是否正确。</p>
+        </div>
+      </section>
+
+      <section id="faq" class="section">
+        <header class="section-head">
+          <span class="section-index">03</span>
+          <div>
+            <p class="eyebrow">Questions</p>
+            <h2>用之前，你可能想知道。</h2>
+          </div>
+        </header>
+        <div class="faq-grid">
+          <details class="faq-item">
+            <summary>识别要多久？</summary>
+            <p>本机通常几秒；第一次打开工作台时，画板要先下载约 20MB 的离线资源，稍等一会儿。识别本身不用等画板准备好。</p>
+          </details>
+          <details class="faq-item">
+            <summary>结果里的缩写不对怎么办？</summary>
+            <p>直接在画板上改；如果结果下方有“换成 Ph / TBS / Ts”之类的候选按钮，点一下比手改更快。改完记得对照原图再看一眼。</p>
+          </details>
+          <details class="faq-item">
+            <summary>导出哪个格式给 ChemDraw？</summary>
+            <p>CDXML 是 ChemDraw 原生可编辑格式，推荐用它；.mol 也可以。SVG 适合继续排版，PNG 会按期刊栏宽和 dpi 输出。</p>
+          </details>
+          <details class="faq-item">
+            <summary>图片会被传到别的地方吗？</summary>
+            <p>这个应用默认在本机运行，识别走本地模型，图片不离开当前环境。如果你访问的是远程部署版，图片会发到那台服务器上处理。</p>
+          </details>
+          <details class="faq-item">
+            <summary>为什么一定要确认后才能导出？</summary>
+            <p>确认既是一次人工校对，也把正样本或修正样本留在本机，用于以后改进识别。确认前后改过结构，导出区会重新上锁。</p>
+          </details>
+          <details class="faq-item">
+            <summary>画板加载失败还能用吗？</summary>
+            <p>能。识别、SMILES 校验和导出仍可继续；可以先看只读结构图。画板恢复加载后，会自动载入当前结构。</p>
+          </details>
+        </div>
+      </section>
+
+      <section class="final-cta">
+        <div class="final-inner">
+          <div>
+            <p class="eyebrow">Ready / when you are</p>
+            <h2>把下一张截图，<br>交给它看看。</h2>
+          </div>
+          <a class="btn btn-primary btn-lg" href="#workbench">打开识别工作台 <span>→</span></a>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="footer-inner">
+        <span>DECIMER（可选 MolScribe）· Ketcher</span>
+        <span>图片默认留在当前运行环境 · 不上传第三方服务</span>
+      </div>
+    </footer>
+  </div>
+
+  <!-- ==================== 识别工作台 ==================== -->
+  <div id="view-workbench" class="view-workbench" hidden>
+    <header class="wb-bar">
+      <div class="wb-bar-inner">
+        <a class="brand brand-small" href="#home" aria-label="回到说明页">
+          <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="1.5">
+              <path d="M20 5.5 32.5 12.8v14.4L20 34.5 7.5 27.2V12.8z"/>
+              <path d="M7.5 27.2h25M20 5.5v14.5l12.5 7.2M20 20 7.5 12.8" stroke-width="1"/>
+            </svg>
+          </span>
+          <span class="brand-text">
+            <strong>图片转 SMILES</strong>
+            <small>Workbench</small>
+          </span>
+        </a>
+        <div class="wb-bar-right">
+          <span class="engine-pill" id="engineBadge" title="识别引擎状态"><span class="dot"></span><span id="engineText">检查服务</span></span>
+          <a class="wb-link" href="#home">← 使用说明</a>
+        </div>
+      </div>
+    </header>
+
+    <main class="wb-main">
+      <div class="wb-heading">
+        <div>
+          <p class="eyebrow">Workbench / 识别工作台</p>
+          <h1>放图，核对，然后导出。</h1>
+          <p class="wb-sub">不需要先选功能：识别会自动开始，结果会直接进入画板。</p>
+        </div>
+        <label class="mode-box" for="recMode">
+          <span>识别模式 <small>下次识别生效</small></span>
+          <span class="select-wrap">
+            <select id="recMode">
+              <option value="dual">标准 · DECIMER + MolScribe</option>
+              <option value="fast">快速 · 仅 MolScribe</option>
+              <option value="decimer">兼容 · 仅 DECIMER</option>
+            </select>
+          </span>
+        </label>
+      </div>
+
+      <div class="wb-grid">
+        <section class="panel source-panel" aria-labelledby="sourceTitle">
+          <div class="panel-head">
+            <span class="panel-no">01</span>
+            <div>
+              <h2 id="sourceTitle">原图</h2>
+              <p>Ctrl+V 粘贴、拖入或点击选择。识别会自动开始。</p>
+            </div>
+          </div>
+          <button type="button" class="dropzone" id="dropzone" aria-label="选择、拖入或粘贴结构式截图">
+            <span class="dz-empty" id="dzEmpty">
+              <svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
+                <rect x="7" y="10" width="34" height="28" rx="2"/>
+                <circle cx="17" cy="19" r="2.5"/>
+                <path d="m10 33 9-9 7 7 5-5 8 8"/>
+              </svg>
+              <strong>把结构式截图放在这里</strong>
+              <span>Ctrl+V 粘贴 · 拖入 · 点击选择文件</span>
+            </span>
+            <img id="origImg" alt="待识别的原图" hidden>
+            <span class="dz-change" id="dzChange" hidden>点击更换图片</span>
+          </button>
+          <input type="file" id="fileInput" accept="image/*" hidden>
+          <div class="img-tools" id="imgTools" hidden>
+            <button type="button" class="btn btn-sm btn-quiet" id="zoomBtn">放大细看</button>
+            <button type="button" class="btn btn-sm btn-quiet danger" id="clearBtn">清空</button>
+          </div>
+          <p class="panel-note">只保留一个分子，裁掉图注和坐标轴，识别更稳。图片不离开当前运行环境。</p>
+        </section>
+
+        <section class="panel board-panel" aria-labelledby="boardTitle">
+          <div class="panel-head">
+            <span class="panel-no">02</span>
+            <div class="panel-title-row">
+              <div>
+                <h2 id="boardTitle">核对结构</h2>
+                <p>画板可直接改，SMILES 会跟着同步。</p>
+              </div>
+              <span class="status-chip idle" id="statusChip" aria-live="polite">等待图片</span>
+            </div>
+          </div>
+
+          <div class="board-stage" id="structWrap">
+            <div id="ketcher-root"></div>
+            <div id="renderBox" class="render-box" hidden></div>
+            <div id="boardOverlay" class="board-overlay" hidden>
+              <span class="spinner" aria-hidden="true"></span>
+              <span id="boardOverlayText">正在准备画板</span>
+            </div>
+            <div id="boardFail" class="board-fail" hidden>
+              <strong>画板没有加载成功</strong>
+              <p id="boardFailMsg">本机 Ketcher 画板资源在 <code>scripts/static/ketcher/</code>。</p>
+              <div class="fail-actions">
+                <button type="button" class="btn btn-sm" id="retryBoardBtn">重试加载画板</button>
+                <button type="button" class="btn btn-sm btn-quiet" id="readonlyBtn">先看只读结构图</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="tip-row">
+            <p class="board-tip" id="boardTip">图片放进来后，识别结果会自动载入这里。也可以直接在画板上手绘。</p>
+            <button type="button" class="btn btn-sm btn-quiet" id="retryBoardInline" hidden>重试画板</button>
+          </div>
+
+          <div class="smiles-field">
+            <div class="field-head">
+              <label for="smiles">SMILES</label>
+              <span>可以直接改，也可以复制</span>
+            </div>
+            <div class="smiles-line">
+              <textarea id="smiles" rows="2" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="识别结果会出现在这里"></textarea>
+              <button type="button" class="btn btn-quiet" id="copySmilesBtn">复制</button>
+            </div>
+          </div>
+
+          <div class="recog-meta" id="recogMeta" aria-live="polite"></div>
+
+          <div class="error-box" id="errorBox" role="alert" hidden>
+            <div class="error-icon" aria-hidden="true">!</div>
+            <div class="error-copy">
+              <strong>这次没有识别出来</strong>
+              <p id="errorText"></p>
+            </div>
+            <button type="button" class="btn btn-sm" id="retryRecogBtn">重试这张图</button>
+          </div>
+
+          <div class="warn-stack" id="warnBox"></div>
+
+          <div class="gate" id="confirmBar" hidden>
+            <div>
+              <strong id="confirmAsk">结构核对好了吗？</strong>
+              <p id="confirmHint"></p>
+            </div>
+            <button type="button" class="btn btn-primary" id="confirmOkBtn">✓ 核对无误，继续导出</button>
+          </div>
+
+          <section class="export-panel" id="exportRow" hidden aria-label="导出结构">
+            <div class="export-title">
+              <span>03 / 导出</span>
+              <span>文件会带上时间标记</span>
+            </div>
+            <div class="export-group">
+              <span class="export-label">编辑格式</span>
+              <div class="btn-row">
+                <button type="button" class="btn btn-sm btn-quiet" id="copyMolBtn">复制 Molfile</button>
+                <button type="button" class="btn btn-sm btn-quiet" id="downloadMolBtn">下载 .mol</button>
+                <button type="button" class="btn btn-sm btn-quiet" id="downloadCdxmlBtn">下载 CDXML</button>
+                <button type="button" class="btn btn-sm btn-quiet" id="chemDrawBtn">用 ChemDraw 打开</button>
+              </div>
+            </div>
+            <div class="export-group">
+              <span class="export-label">图片与排版</span>
+              <div class="btn-row">
+                <button type="button" class="btn btn-sm btn-quiet" id="downloadSvgBtn">下载 SVG</button>
+                <span class="select-wrap">
+                  <select id="pngSize" aria-label="PNG 输出尺寸">
+                    <option value="single300">单栏 82.6mm · 300dpi</option>
+                    <option value="single600">单栏 82.6mm · 600dpi</option>
+                    <option value="double300">双栏 177.8mm · 300dpi</option>
+                    <option value="double600">双栏 177.8mm · 600dpi</option>
+                    <option value="preview">屏幕预览 · 1600px</option>
+                  </select>
+                </span>
+                <button type="button" class="btn btn-sm btn-quiet" id="downloadPngBtn">下载 PNG</button>
+              </div>
+            </div>
+            <span class="copy-hint" id="copyHint" aria-live="polite"></span>
+          </section>
+
+          <details class="more">
+            <summary>更多工具 <span>分子性质 / 原始输出 / 还原识别结果</span></summary>
+            <div class="more-body">
+              <p class="more-hint" id="moreHint">先识别或手动输入一个结构，再点计算性质；“模型原始输出”和“还原识别结果”需要先完成识别。</p>
+              <div class="more-row" id="propsBar">
+                <button type="button" class="btn btn-sm btn-quiet" id="propsBtn">计算分子性质</button>
+                <span class="props-meta" id="propsMeta">由 RDKit 计算</span>
+              </div>
+              <div class="props-box" id="propsBox" hidden></div>
+              <details class="raw" id="rawBox" hidden>
+                <summary>模型原始输出（与规范化结果不同）</summary>
+                <pre id="rawText"></pre>
+              </details>
+              <div class="more-actions">
+                <button type="button" class="btn btn-sm btn-quiet" id="restoreBtn" disabled>还原识别结果</button>
+              </div>
+            </div>
+          </details>
+        </section>
+      </div>
+
+      <p class="wb-footnote">识别结果只作为草案；请在画板上核对后再导出。 · Flask · DECIMER（可选 MolScribe）· Ketcher</p>
+    </main>
+  </div>
+
+  <div id="toasts" class="toasts" aria-live="polite" aria-atomic="false"></div>
+
+  <div id="lightbox" class="lightbox" role="dialog" aria-modal="true" aria-label="原图放大预览" hidden>
+    <button type="button" class="lightbox-close" id="lightboxClose" aria-label="关闭预览">×</button>
+    <img id="lightboxImg" alt="原图放大预览">
+    <div class="lightbox-hint">点击空白处或按 Esc 关闭 · 滚轮缩放</div>
+  </div>
+
+  <script>
+    (() => {
+      "use strict";
+
+      const $ = (id) => document.getElementById(id);
+      const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+      const MODE_HINTS = {
+        dual: "标准：DECIMER + MolScribe 并发，结果会互相核对。",
+        fast: "快速：只跑 MolScribe，通常不到 1 秒，但没有交叉复核。",
+        decimer: "兼容：只跑 DECIMER。"
+      };
+
+      const PROP_ROWS = [
+        ["formula", "分子式"],
+        ["mw", "分子量 (MW)"],
+        ["exact_mass", "精确质量"],
+        ["logp", "logP (Crippen)"],
+        ["tpsa", "TPSA (Å²)"],
+        ["hbd", "氢键给体"],
+        ["hba", "氢键受体"],
+        ["rotatable_bonds", "可旋转键"],
+        ["rings", "环数"],
+        ["aromatic_rings", "芳环数"],
+        ["fraction_csp3", "Fsp³"],
+        ["qed", "QED 成药性"],
+        ["formal_charge", "净电荷"],
+        ["num_fragments", "片段数"],
+        ["inchikey", "InChIKey"]
+      ];
+
+      let ketcher = null;
+      let ketcherLoading = false;
+      let boardEngineReady = false;
+      let boardLoadFailed = false;
+      let engineProbing = false;
+      let boardLoadTimer = null;
+      let ketcherSubscribed = false;
+      let suppressUntil = 0;
+      let changeTimer = null;
+      let pendingLoad = null;
+      let lastSmiles = "";
+
+      let hasImage = false;
+      let imageB64 = "";
+      let lastImageSha = "";
+      let recognizedSmiles = "";
+      let recognizedRaw = "";
+      let confirmed = false;
+      let confirmedSmiles = "";
+      let confirmedHint = "";
+      let recognizing = false;
+      let reqSeq = 0;
+      let abortRecog = null;
+      let tickTimer = null;
+      let recogStart = 0;
+      let validity = "empty";
+      let validateSeq = 0;
+      let confirmBusy = false;
+      let inputTimer = null;
+      let zoom = 1;
+      let copyHintTimer = null;
+      let currentView = "home";
+      let modelReady = false;
+      let autotestStarted = false;
+
+      // ====================== 基础辅助 ======================
+      function showToast(message, type) {
+        if (!message) return;
+        const el = document.createElement("div");
+        el.className = "toast" + (type ? " " + type : "");
+        el.textContent = message;
+        $("toasts").appendChild(el);
+        setTimeout(() => {
+          el.style.opacity = "0";
+          el.style.transition = "opacity .2s ease";
+          setTimeout(() => el.remove(), 220);
+        }, 3200);
+      }
+
+      function setStatus(text, cls) {
+        const el = $("statusChip");
+        el.textContent = text;
+        el.className = "status-chip " + (cls || "idle");
+      }
+
+      function currentSmiles() {
+        return ($("smiles").value || "").trim();
+      }
+
+      function esc(value) {
+        return String(value).replace(/[&<>"']/g, (m) => ({
+          "&": "&amp;",
+          "<": "&lt;",
+          ">": "&gt;",
+          "\"": "&quot;",
+          "'": "&#39;"
+        }[m]));
+      }
+
+      function withTimeout(promise, ms) {
+        return new Promise((resolve, reject) => {
+          let settled = false;
+          const timer = setTimeout(() => {
+            if (settled) return;
+            settled = true;
+            reject(new Error("timeout"));
+          }, ms);
+          Promise.resolve(promise).then(
+            (value) => {
+              if (settled) return;
+              settled = true;
+              clearTimeout(timer);
+              resolve(value);
+            },
+            (error) => {
+              if (settled) return;
+              settled = true;
+              clearTimeout(timer);
+              reject(error);
+            }
+          );
+        });
+      }
+
+      async function postJson(url, body) {
+        const resp = await fetch(url, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body)
+        });
+        let data = {};
+        try { data = await resp.json(); } catch (_) { data = {}; }
+        if (!resp.ok || data.status === "error") {
+          throw new Error(data.message || ("HTTP " + resp.status));
+        }
+        return data;
+      }
+
+      // ====================== 页面切换 ======================
+      function parseRoute() {
+        const hash = (location.hash || "#home").replace(/^#/, "") || "home";
+        if (hash === "workbench") { showWorkbench(false); return; }
+        if (hash === "autotest") { showWorkbench(true); return; }
+        showHome(hash);
+      }
+
+      function showHome(anchor) {
+        $("view-home").hidden = false;
+        $("view-workbench").hidden = true;
+        currentView = "home";
+        document.title = "图片转 SMILES · 本地结构识别工作台";
+        if (anchor && anchor !== "home") {
+          const target = document.getElementById(anchor);
+          if (target) {
+            requestAnimationFrame(() => target.scrollIntoView({ block: "start" }));
+            return;
+          }
+        }
+        window.scrollTo(0, 0);
+      }
+
+      function showWorkbench(autotest) {
+        $("view-home").hidden = true;
+        $("view-workbench").hidden = false;
+        currentView = "workbench";
+        document.title = "识别工作台 · 图片转 SMILES";
+        window.scrollTo(0, 0);
+        ensureKetcher();
+        if (autotest) startAutotest();
+      }
+
+      function enterWorkbenchAndLoad(blob) {
+        if (currentView !== "workbench") {
+          location.hash = "#workbench";
+          showWorkbench(false);
+        }
+        loadImageBlob(blob);
+      }
+
+      // ====================== 自检入口（旧 #autotest 兼容） ======================
+      function startAutotest() {
+        if (autotestStarted) return;
+        autotestStarted = true;
+        (async () => {
+          try {
+            for (let i = 0; i < 90; i++) {
+              const resp = await fetch("api/status", { cache: "no-store" });
+              const data = await resp.json();
+              if (data.engine === "ready") break;
+              if (data.engine === "failed") throw new Error("识别引擎加载失败");
+              await sleep(1000);
+            }
+            const resp = await fetch("autotest_image");
+            if (!resp.ok) throw new Error("autotest_image " + resp.status);
+            const blob = await resp.blob();
+            await loadImageBlob(blob);
+            for (let i = 0; i < 120; i++) {
+              await sleep(500);
+              if (!recognizing && validity === "valid" && currentSmiles()) {
+                window.__iosmAutotest = "done";
+                return;
+              }
+            }
+            window.__iosmAutotest = "timeout";
+          } catch (e) {
+            console.error(e);
+            window.__iosmAutotest = "error";
+          }
+        })();
+      }
+
+      // ====================== 画板（Ketcher 懒加载） ======================
+      function updateBoardOverlay() {
+        const overlay = $("boardOverlay");
+        const text = $("boardOverlayText");
+        if (boardLoadFailed) { overlay.hidden = true; return; }
+        let label = "";
+        if (!ketcher || !boardEngineReady) {
+          label = ketcherLoading ? "正在加载画板（首次约 20MB）…" : "正在准备画板引擎…";
+        } else if (recognizing) {
+          const secs = Math.max(0, Math.floor((Date.now() - recogStart) / 1000));
+          label = "正在识别… 已用 " + secs + " 秒";
+        }
+        if (!label) { overlay.hidden = true; return; }
+        text.textContent = label;
+        overlay.hidden = false;
+      }
+
+      function ensureKetcher() {
+        if (window.ketcher) { initKetcher(); return; }
+        if (ketcherLoading || engineProbing) return;
+        ketcherLoading = true;
+        boardLoadFailed = false;
+        $("boardFail").hidden = true;
+        $("renderBox").hidden = true;
+        $("renderBox").innerHTML = "";
+        $("retryBoardInline").hidden = true;
+        $("ketcher-root").style.display = "";
+        updateBoardOverlay();
+
+        if (!document.getElementById("ketcherCss")) {
+          const link = document.createElement("link");
+          link.id = "ketcherCss";
+          link.rel = "stylesheet";
+          link.href = "static/ketcher/ketcher.bundle.css";
+          document.head.appendChild(link);
+        }
+        const old = document.getElementById("ketcherScript");
+        if (old) old.remove();
+        const script = document.createElement("script");
+        script.id = "ketcherScript";
+        script.type = "module";
+        script.src = "static/ketcher/ketcher.bundle.js";
+        script.async = true;
+        script.onload = () => {
+          ketcherLoading = false;
+          if (window.ketcher) {
+            initKetcher();
+          } else {
+            setTimeout(() => {
+              if (window.ketcher) initKetcher();
+              else if (!boardEngineReady && !boardLoadFailed) {
+                failBoard("画板脚本已经加载，但引擎没有就绪。可以重试，或先看只读结构图。");
+              }
+            }, 1200);
+          }
+          updateBoardOverlay();
+        };
+        script.onerror = () => {
+          ketcherLoading = false;
+          failBoard("画板脚本没有加载成功，请检查 scripts/static/ketcher/ 里的文件是否完整。");
+        };
+        document.body.appendChild(script);
+
+        clearTimeout(boardLoadTimer);
+        boardLoadTimer = setTimeout(() => {
+          if (!boardEngineReady && !boardLoadFailed) {
+            ketcherLoading = false;
+            failBoard("画板加载超时（45 秒）。可以先看只读结构图，稍后再重试。");
+          }
+        }, 45000);
+      }
+
+      function subscribeKetcher() {
+        if (ketcherSubscribed || !ketcher || !ketcher.editor || typeof ketcher.editor.subscribe !== "function") return;
+        try {
+          ketcher.editor.subscribe("change", () => {
+            clearTimeout(changeTimer);
+            changeTimer = setTimeout(onEditorModified, 250);
+          });
+          ketcherSubscribed = true;
+        } catch (e) {
+          console.warn("Ketcher change 订阅失败", e);
+          ketcherSubscribed = false;
+        }
+      }
+
+      function initKetcher() {
+        if (!window.ketcher) return false;
+        if (ketcher !== window.ketcher) {
+          ketcher = window.ketcher;
+          ketcherSubscribed = false;
+          subscribeKetcher();
+        }
+        ketcherLoading = false;
+        clearTimeout(boardLoadTimer);
+        boardLoadTimer = null;
+        if (!boardEngineReady && !engineProbing) {
+          boardLoadFailed = false;
+          $("boardFail").hidden = true;
+          probeKetcher();
+        }
+        return true;
+      }
+
+      async function probeKetcher() {
+        if (!window.ketcher || engineProbing) return;
+        engineProbing = true;
+        boardEngineReady = false;
+        boardLoadFailed = false;
+        ketcherLoading = false;
+        clearTimeout(boardLoadTimer);
+        clearTimeout(changeTimer);
+        boardLoadTimer = null;
+        $("boardFail").hidden = true;
+        $("renderBox").hidden = true;
+        $("renderBox").innerHTML = "";
+        $("retryBoardInline").hidden = true;
+        $("ketcher-root").style.display = "";
+        updateBoardOverlay();
+
+        let ok = false;
+        for (let i = 0; i < 20; i++) {
+          if (!ketcher) break;
+          try {
+            suppressBoardSync(2500);
+            await withTimeout(ketcher.setMolecule(""), 3000);
+            ok = true;
+            break;
+          } catch (e) {
+            await sleep(1000);
+          }
+        }
+        engineProbing = false;
+        ketcherLoading = false;
+
+        if (ok) {
+          boardEngineReady = true;
+          $("ketcher-root").style.display = "";
+          $("renderBox").hidden = true;
+          $("renderBox").innerHTML = "";
+          $("boardFail").hidden = true;
+          $("retryBoardInline").hidden = true;
+          if (pendingLoad !== null) {
+            const next = pendingLoad;
+            pendingLoad = null;
+            lastSmiles = "";
+            await loadStructureToEditor(next);
+          } else if (validity === "valid" && currentSmiles()) {
+            lastSmiles = "";
+            await loadStructureToEditor(currentSmiles());
+          } else {
+            lastSmiles = "";
+          }
+          if (validity === "invalid") {
+            setBoardTip(null, "这串 SMILES 解析不了，画板保持上一次的结构；请检查括号、元素符号和键的连接。");
+          } else {
+            setBoardTip(currentSmiles());
+          }
+          releaseKetcherClipFocus();
+          updateBoardOverlay();
+          updateGate();
+        } else {
+          failBoard("Ketcher 引擎等待后仍未就绪。可以稍后重试，或先看只读结构图。");
+        }
+      }
+
+      function releaseKetcherClipFocus() {
+        const active = document.activeElement;
+        if (!active || active === $("smiles")) return;
+        if (typeof active.closest !== "function" || !active.closest("#ketcher-root")) return;
+        if (typeof active.blur === "function") active.blur();
+        if (currentView === "workbench") window.scrollTo(0, 0);
+      }
+
+      function failBoard(message) {
+        boardEngineReady = false;
+        boardLoadFailed = true;
+        engineProbing = false;
+        ketcherLoading = false;
+        clearTimeout(boardLoadTimer);
+        boardLoadTimer = null;
+        $("ketcher-root").style.display = "none";
+        $("renderBox").hidden = true;
+        $("renderBox").innerHTML = "";
+        $("boardFail").hidden = false;
+        $("retryBoardInline").hidden = false;
+        $("boardFailMsg").textContent = message;
+        updateBoardOverlay();
+        setBoardTip(null, "画板不可用；仍可用 SMILES 校验后导出，或点击“先看只读结构图”。");
+      }
+
+      function retryBoard() {
+        if (engineProbing) return;
+        showToast("正在重新准备画板…", "ok");
+        boardLoadFailed = false;
+        boardEngineReady = false;
+        ketcherLoading = false;
+        clearTimeout(boardLoadTimer);
+        boardLoadTimer = null;
+        $("boardFail").hidden = true;
+        $("renderBox").hidden = true;
+        $("renderBox").innerHTML = "";
+        $("retryBoardInline").hidden = true;
+        $("ketcher-root").style.display = "";
+        if (window.ketcher) {
+          subscribeKetcher();
+          probeKetcher();
+        } else {
+          const old = document.getElementById("ketcherScript");
+          if (old) old.remove();
+          updateBoardOverlay();
+          ensureKetcher();
+        }
+      }
+
+      function showReadonlyRender() {
+        const smiles = currentSmiles();
+        if (!smiles) { showToast("还没有结构可以显示。", "warn"); return; }
+        postJson("api/render", { smiles: smiles, w: 800, h: 640 })
+          .then((data) => {
+            if (!data.svg) throw new Error("服务没有返回 SVG");
+            $("renderBox").innerHTML = data.svg;
+            $("renderBox").hidden = false;
+            $("boardFail").hidden = true;
+            $("ketcher-root").style.display = "none";
+            $("retryBoardInline").hidden = false;
+            setBoardTip(null, "画板当前不可用，显示的是只读结构图；识别和导出仍可继续。");
+          })
+          .catch((e) => showToast("只读结构图生成失败：" + e.message, "err"));
+      }
+
+      function suppressBoardSync(ms) {
+        suppressUntil = Date.now() + (ms || 1200);
+        clearTimeout(changeTimer);
+        changeTimer = null;
+      }
+
+      function setKetcherMoleculeSilently(smiles) {
+        if (!ketcher || !boardEngineReady) return;
+        try {
+          const p = ketcher.setMolecule(smiles);
+          if (p && typeof p.catch === "function") p.catch(() => {});
+        } catch (_) {}
+      }
+
+      function loadStructureToEditor(smiles) {
+        suppressBoardSync();
+        lastSmiles = smiles;
+        if (!ketcher || !boardEngineReady) {
+          pendingLoad = smiles;
+          return Promise.resolve();
+        }
+        pendingLoad = null;
+        try {
+          const p = ketcher.setMolecule(smiles);
+          return Promise.resolve(p).catch((e) => {
+            console.warn("载入画板失败", e);
+            showToast("结构已更新到 SMILES，但载入画板失败。", "warn");
+          });
+        } catch (e) {
+          console.warn("载入画板失败", e);
+          showToast("结构已更新到 SMILES，但载入画板失败。", "warn");
+          return Promise.resolve();
+        }
+      }
+
+      function clearBoard() {
+        suppressBoardSync();
+        lastSmiles = "";
+        pendingLoad = null;
+        setKetcherMoleculeSilently("");
+      }
+
+      function setBoardTip(smiles, warnText) {
+        const el = $("boardTip");
+        if (warnText) {
+          el.textContent = warnText;
+          el.classList.add("warn");
+          return;
+        }
+        el.classList.remove("warn");
+        if (boardLoadFailed) {
+          el.textContent = "画板不可用；仍可用 SMILES 校验后导出，或点击上方“先看只读结构图”。";
+          return;
+        }
+        if (!boardEngineReady) {
+          el.textContent = "画板正在准备，准备好后会自动载入结构。";
+          return;
+        }
+        el.textContent = smiles
+          ? "画板已载入结构。可直接在画板上修改，改动会实时同步到下方 SMILES。"
+          : "画板是空的：粘贴一张结构式截图，或直接在画板上手绘。";
+      }
+
+      async function onEditorModified() {
+        if (!ketcher || !boardEngineReady) return;
+        let smiles = "";
+        try {
+          smiles = ((await ketcher.getSmiles()) || "").trim();
+        } catch (e) {
+          console.warn(e);
+          return;
+        }
+        if (Date.now() < suppressUntil) {
+          lastSmiles = smiles;
+          return;
+        }
+        if (smiles === lastSmiles) return;
+        lastSmiles = smiles;
+        $("smiles").value = smiles;
+        $("smiles").classList.remove("invalid");
+        $("copyHint").textContent = "";
+        if (smiles) $("errorBox").hidden = true;
+        setBoardTip(smiles);
+        invalidateConfirm();
+        validateSeq++;
+        validity = smiles ? "checking" : "empty";
+        updateGate();
+        if (smiles) {
+          validateText(smiles, false);
+        } else {
+          setStatus("结构为空", "idle");
+        }
+      }
+
+      // ====================== 确认与导出闸门 ======================
+      function updateGate() {
+        const smiles = currentSmiles();
+        if (confirmed && (!smiles || smiles !== confirmedSmiles || validity === "invalid" || validity === "empty")) {
+          confirmed = false;
+          confirmedSmiles = "";
+          confirmedHint = "";
+          $("confirmHint").textContent = "";
+        }
+        const gate = $("confirmBar");
+        const exportRow = $("exportRow");
+
+        if (!smiles) {
+          gate.hidden = true;
+          exportRow.hidden = true;
+          gate.classList.remove("done");
+          $("confirmAsk").textContent = "结构核对好了吗？";
+          $("confirmHint").textContent = "";
+          $("confirmOkBtn").hidden = false;
+          $("confirmOkBtn").textContent = "✓ 核对无误，继续导出";
+          return;
+        }
+        if (!recognizedSmiles) {
+          gate.hidden = true;
+          exportRow.hidden = validity !== "valid";
+          gate.classList.remove("done");
+          $("confirmAsk").textContent = "结构核对好了吗？";
+          $("confirmHint").textContent = "";
+          $("confirmOkBtn").hidden = false;
+          $("confirmOkBtn").textContent = "✓ 核对无误，继续导出";
+          return;
+        }
+
+        gate.hidden = false;
+        const isConfirmed = confirmed && smiles === confirmedSmiles && validity === "valid";
+        const ask = $("confirmAsk");
+        const hint = $("confirmHint");
+        const btn = $("confirmOkBtn");
+
+        if (isConfirmed) {
+          ask.textContent = "结构已确认，可以导出";
+          hint.textContent = confirmedHint || "✓ 已记录核对结果；导出区已开放。修改结构后会重新上锁。";
+          btn.hidden = true;
+          gate.classList.add("done");
+          exportRow.hidden = false;
+        } else {
+          ask.textContent = "结构核对好了吗？";
+          if (validity === "checking") hint.textContent = "正在检查 SMILES…";
+          else if (validity === "invalid") hint.textContent = "SMILES 目前无法解析；请先修正，再确认。";
+          else if (validity === "empty") hint.textContent = "SMILES 为空，无法确认。";
+          else hint.textContent = "确认前请对照原图检查：缩写、立体化学、电荷和片段是否完整。";
+          btn.hidden = false;
+          btn.disabled = validity !== "valid" || confirmBusy;
+          btn.textContent = confirmBusy ? "记录中…" : "✓ 核对无误，继续导出";
+          gate.classList.remove("done");
+          exportRow.hidden = true;
+        }
+      }
+
+      function invalidateConfirm() {
+        if (!confirmed) return;
+        if (currentSmiles() === confirmedSmiles) return;
+        confirmed = false;
+        confirmedSmiles = "";
+        confirmedHint = "";
+        $("confirmHint").textContent = "";
+        const smiles = currentSmiles();
+        setStatus(smiles ? "待核对" : "等待图片", smiles ? "info" : "idle");
+        updateGate();
+      }
+
+      async function validateText(smiles, loadIfValid) {
+        const mySeq = ++validateSeq;
+        if (!smiles) {
+          validity = "empty";
+          updateGate();
+          return false;
+        }
+        validity = "checking";
+        updateGate();
+        try {
+          const resp = await fetch("api/molfile", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ smiles: smiles })
+          });
+          let data = {};
+          try { data = await resp.json(); } catch (_) { data = {}; }
+          if (mySeq !== validateSeq || currentSmiles() !== smiles) return false;
+          if (resp.ok && data.status === "ok") {
+            validity = "valid";
+            $("smiles").classList.remove("invalid");
+            if (loadIfValid) await loadStructureToEditor(smiles);
+            setBoardTip(smiles);
+            if (!recognizing) setStatus(confirmed ? "已确认" : "待核对", confirmed ? "ok" : "info");
+            updateGate();
+            return true;
+          }
+          validity = "invalid";
+          $("smiles").classList.add("invalid");
+          setBoardTip(null, "这串 SMILES 解析不了，画板保持上一次的结构；请检查括号、元素符号和键的连接。");
+          if (!recognizing) setStatus("结构需修正", "warn");
+          updateGate();
+          return false;
+        } catch (e) {
+          if (mySeq !== validateSeq) return false;
+          validity = "invalid";
+          $("smiles").classList.add("invalid");
+          setBoardTip(null, "暂时无法校验这个结构（服务没有响应）。请检查服务是否在运行。");
+          if (!recognizing) setStatus("结构需修正", "warn");
+          updateGate();
+          return false;
+        }
+      }
+
+      async function confirmStructure() {
+        if (confirmBusy) return;
+        const smiles = currentSmiles();
+        if (!smiles || validity !== "valid") {
+          showToast("这个 SMILES 还没通过校验，先修正再确认。", "warn");
+          return;
+        }
+        if (!recognizedSmiles) {
+          showToast("请先识别或载入一个结果。", "warn");
+          return;
+        }
+        confirmBusy = true;
+        updateGate();
+        try {
+          const data = await postJson("api/confirm", {
+            sha256: lastImageSha,
+            verdict: "ok",
+            smiles: smiles,
+            raw_smiles: recognizedRaw || ""
+          });
+          if (currentSmiles() !== smiles) {
+            showToast("结构在确认期间发生了变化，请重新核对并确认。", "warn");
+            return;
+          }
+          confirmed = true;
+          confirmedSmiles = smiles;
+          if (data.collect === false) {
+            confirmedHint = "✓ 已确认；当前未开启数据留存，导出区已开放。";
+          } else if (data.verdict === "fixed") {
+            confirmedHint = "✓ 已记为「修正样本」（最终结构 + 原始输出），导出区已开放。";
+          } else {
+            confirmedHint = "✓ 已记为正确样本，导出区已开放。";
+          }
+          setStatus("已确认", "ok");
+          updateGate();
+          $("exportRow").scrollIntoView({ behavior: "smooth", block: "nearest" });
+        } catch (e) {
+          showToast("记录失败：" + (e.message || "请稍后再试"), "err");
+        } finally {
+          confirmBusy = false;
+          updateGate();
+        }
+      }
+
+      // ====================== SMILES 输入与候选修复 ======================
+      function onSmilesInput() {
+        const smiles = currentSmiles();
+        $("copyHint").textContent = "";
+        if (!smiles) {
+          $("smiles").classList.remove("invalid");
+          $("errorBox").hidden = true;
+          clearTimeout(inputTimer);
+          inputTimer = null;
+          clearBoard();
+          setBoardTip(null);
+          invalidateConfirm();
+          validateSeq++;
+          validity = "empty";
+          updateGate();
+          setStatus("结构为空", "idle");
+          return;
+        }
+        $("errorBox").hidden = true;
+        invalidateConfirm();
+        validateSeq++;
+        validity = "checking";
+        updateGate();
+        clearTimeout(inputTimer);
+        inputTimer = setTimeout(() => {
+          inputTimer = null;
+          if (currentSmiles() !== smiles) return;
+          validateText(smiles, true);
+        }, 450);
+      }
+
+      function applySmilesCandidate(smiles, toastText) {
+        if (!smiles) return;
+        clearTimeout(inputTimer);
+        inputTimer = null;
+        $("smiles").value = smiles;
+        $("smiles").classList.remove("invalid");
+        $("copyHint").textContent = "";
+        invalidateConfirm();
+        lastSmiles = smiles;
+        loadStructureToEditor(smiles);
+        setBoardTip(smiles);
+        validateSeq++;
+        validity = "checking";
+        updateGate();
+        validateText(smiles, false);
+        showToast(toastText || "已替换结构，可以在画板上继续修改。", "ok");
+      }
+
+      // ====================== 识别与结果渲染 ======================
+      function cancelRecognition() {
+        if (abortRecog) {
+          try { abortRecog.abort(); } catch (_) {}
+          abortRecog = null;
+        }
+        reqSeq++;
+        recognizing = false;
+        if (tickTimer) {
+          clearInterval(tickTimer);
+          tickTimer = null;
+        }
+      }
+
+      function startTick() {
+        recogStart = Date.now();
+        if (tickTimer) clearInterval(tickTimer);
+        const update = () => {
+          if (!recognizing) return;
+          const secs = Math.max(0, Math.floor((Date.now() - recogStart) / 1000));
+          $("recogMeta").textContent = "识别中" + (modelReady ? "" : "（引擎还在预热）") + "… 已用 " + secs + " 秒";
+          updateBoardOverlay();
+        };
+        update();
+        tickTimer = setInterval(update, 250);
+      }
+
+      function resetResult() {
+        cancelRecognition();
+        clearTimeout(inputTimer);
+        inputTimer = null;
+        clearTimeout(copyHintTimer);
+        copyHintTimer = null;
+        confirmed = false;
+        confirmedSmiles = "";
+        confirmedHint = "";
+        recognizedSmiles = "";
+        recognizedRaw = "";
+        lastImageSha = "";
+        validateSeq++;
+        validity = "empty";
+        $("smiles").value = "";
+        $("smiles").classList.remove("invalid");
+        $("recogMeta").textContent = "";
+        $("copyHint").textContent = "";
+        $("errorBox").hidden = true;
+        $("errorText").textContent = "";
+        $("warnBox").innerHTML = "";
+        $("rawBox").hidden = true;
+        $("rawBox").open = false;
+        $("rawText").textContent = "";
+        $("restoreBtn").disabled = true;
+        $("propsBox").hidden = true;
+        $("propsBox").innerHTML = "";
+        $("propsMeta").textContent = "由 RDKit 计算";
+        $("renderBox").hidden = true;
+        $("renderBox").innerHTML = "";
+        suppressBoardSync();
+        lastSmiles = "";
+        pendingLoad = null;
+        setKetcherMoleculeSilently("");
+        if (boardLoadFailed) {
+          $("boardFail").hidden = false;
+          $("retryBoardInline").hidden = false;
+          $("ketcher-root").style.display = "none";
+        } else {
+          $("boardFail").hidden = true;
+          $("ketcher-root").style.display = "";
+        }
+        updateBoardOverlay();
+        updateGate();
+        setBoardTip(null);
+        setStatus(hasImage ? "识别中" : "等待图片", hasImage ? "busy" : "idle");
+      }
+
+      function renderMeta(data) {
+        const parts = [];
+        if (typeof data.elapsed === "number") parts.push("耗时 " + data.elapsed + " 秒");
+        if (typeof data.confidence === "number") parts.push("置信度 " + Math.round(data.confidence * 100) + "%");
+        if (data.fast === true) {
+          parts.push(data.consensus === true ? "双版本一致" : "单版本快速识别");
+        } else if (data.consensus === true) {
+          parts.push("多版本一致");
+        } else if (data.consensus === false) {
+          parts.push("多版本有分歧");
+        }
+        const mode = $("recMode").value || "dual";
+        if (data.engine === "molscribe") {
+          parts.push("仅 MolScribe（快速）");
+        } else if (data.engine === "decimer" && !data.molscribe && mode !== "decimer") {
+          if (data.mos_state === "off") parts.push("第二引擎未启用（本次仅 DECIMER）");
+          else if (data.mos_state) parts.push("第二引擎未就绪（本次仅 DECIMER）");
+        }
+        if (data.engine_agreement === true) parts.push("双模型一致");
+        else if (data.engine_agreement === false) parts.push("双模型不一致");
+        if (data.cached) parts.push("缓存");
+        $("recogMeta").textContent = parts.join(" · ");
+      }
+
+      function renderWarnings(data) {
+        const box = $("warnBox");
+        box.innerHTML = "";
+        const add = (text, cls) => {
+          const div = document.createElement("div");
+          div.className = "warn-item" + (cls ? " " + cls : "");
+          div.textContent = text;
+          box.appendChild(div);
+          return div;
+        };
+        const addCandidate = (label, smiles, buttonText, toastText) => {
+          if (!smiles) return;
+          const item = document.createElement("div");
+          item.className = "warn-item candidate";
+          const lab = document.createElement("div");
+          lab.className = "candidate-label";
+          lab.textContent = label;
+          const row = document.createElement("div");
+          row.className = "candidate-row";
+          const code = document.createElement("code");
+          code.textContent = smiles;
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "btn btn-sm";
+          btn.textContent = buttonText;
+          btn.addEventListener("click", () => applySmilesCandidate(smiles, toastText));
+          row.appendChild(code);
+          row.appendChild(btn);
+          item.appendChild(lab);
+          item.appendChild(row);
+          box.appendChild(item);
+        };
+        (data.warnings || []).forEach((warning) => {
+          if (warning) add(String(warning), "");
+        });
+        if (Array.isArray(data.label_texts) && data.label_texts.length) {
+          add("图里读到的文字标签：" + data.label_texts.join(" · "), "");
+        }
+        (data.label_fixes || []).forEach((fix) => {
+          if (!fix || !fix.smiles) return;
+          const label = (fix.note || "检测到可疑的标签读取") + (fix.found && fix.suggest ? "（" + fix.found + " → " + fix.suggest + "）" : "");
+          addCandidate(label, fix.smiles, "换成 " + (fix.suggest || "候选结构"), "已替换为" + (fix.suggest || "候选结构") + "。");
+        });
+        if (data.alt_result && data.alt_result.smiles) {
+          const source = data.alt_result.engine === "molscribe" ? "MolScribe"
+            : data.alt_result.engine === "decimer" ? "DECIMER"
+            : (data.alt_result.engine || "另一个模型");
+          addCandidate("另一个模型（" + source + "）给出的结构不同：", data.alt_result.smiles, "换成 " + source + " 的结构", "已替换为 " + source + " 的结构。");
+        }
+        if (data.main_fragment_fix && data.main_fragment_fix.smiles) {
+          const fix = data.main_fragment_fix;
+          addCandidate(fix.note || "另一模型只匹配到了主分子片段：", fix.smiles, "只保留主分子", "已只保留主分子片段。");
+        }
+        if (!data.molfile && data.smiles) {
+          add("结构无法通过化学合法性校验，请对照原图在画板上手动修正。", "");
+        }
+      }
+
+      function renderRaw(data) {
+        const raw = (data.raw_smiles || "").trim();
+        if (raw && data.raw_differs) {
+          $("rawText").textContent = raw;
+          $("rawBox").hidden = false;
+          $("rawBox").open = false;
+        } else {
+          $("rawBox").hidden = true;
+          $("rawBox").open = false;
+          $("rawText").textContent = "";
+        }
+      }
+
+      function renderRecognize(data) {
+        const smiles = (data.smiles || "").trim();
+        if (!smiles) {
+          showRecognitionError("模型没有返回可用的结构，请换一张图重试。");
+          return;
+        }
+        clearTimeout(inputTimer);
+        inputTimer = null;
+        recognizedSmiles = smiles;
+        recognizedRaw = (data.raw_smiles || "").trim();
+        lastImageSha = data.sha256 || "";
+        confirmed = false;
+        confirmedSmiles = "";
+        confirmedHint = "";
+        $("errorBox").hidden = true;
+        $("recogMeta").textContent = "";
+        $("smiles").value = smiles;
+        $("smiles").classList.remove("invalid");
+        lastSmiles = smiles;
+        loadStructureToEditor(smiles);
+        setBoardTip(smiles);
+        $("restoreBtn").disabled = false;
+        renderMeta(data);
+        renderWarnings(data);
+        renderRaw(data);
+        validateSeq++;
+        validity = "checking";
+        updateGate();
+        validateText(smiles, false);
+        setStatus("待核对", "info");
+      }
+
+      function showRecognitionError(message) {
+        recognizedSmiles = "";
+        recognizedRaw = "";
+        lastImageSha = "";
+        confirmed = false;
+        confirmedSmiles = "";
+        confirmedHint = "";
+        clearTimeout(inputTimer);
+        inputTimer = null;
+        $("smiles").value = "";
+        $("smiles").classList.remove("invalid");
+        lastSmiles = "";
+        pendingLoad = null;
+        validateSeq++;
+        validity = "empty";
+        clearBoard();
+        $("recogMeta").textContent = "";
+        $("warnBox").innerHTML = "";
+        $("rawBox").hidden = true;
+        $("rawBox").open = false;
+        $("rawText").textContent = "";
+        $("restoreBtn").disabled = true;
+        $("errorBox").hidden = false;
+        $("errorText").textContent = message;
+        setStatus("识别失败", "error");
+        setBoardTip(null, "这次没有识别结果。可以重试，或换一张更清晰的截图。");
+        updateGate();
+      }
+
+      async function recognize() {
+        if (!hasImage || !imageB64) return;
+        if (abortRecog) {
+          try { abortRecog.abort(); } catch (_) {}
+          abortRecog = null;
+        }
+        const mySeq = ++reqSeq;
+        const controller = new AbortController();
+        abortRecog = controller;
+        recognizing = true;
+        $("errorBox").hidden = true;
+        $("copyHint").textContent = "";
+        setStatus("识别中", "busy");
+        setBoardTip(null);
+        startTick();
+        updateBoardOverlay();
+        try {
+          const resp = await fetch("api/recognize", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ image_b64: imageB64, mode: $("recMode").value || "dual" }),
+            signal: controller.signal
+          });
+          let data = {};
+          try { data = await resp.json(); } catch (_) { data = {}; }
+          if (mySeq !== reqSeq) return;
+          if (!resp.ok || data.status !== "ok") {
+            showRecognitionError(data.message || ("服务返回 " + resp.status + "，没有给出结果。"));
+            return;
+          }
+          renderRecognize(data);
+        } catch (e) {
+          if (e && e.name === "AbortError") return;
+          if (mySeq !== reqSeq) return;
+          showRecognitionError("网络请求失败：" + (e && e.message ? e.message : "请检查服务是否在运行。"));
+        } finally {
+          if (mySeq === reqSeq) {
+            recognizing = false;
+            if (abortRecog === controller) abortRecog = null;
+            if (tickTimer) {
+              clearInterval(tickTimer);
+              tickTimer = null;
+            }
+            updateBoardOverlay();
+            updateGate();
+          }
+        }
+      }
+
+      // ====================== 原图输入与放大 ======================
+      function clearAll() {
+        resetResult();
+        hasImage = false;
+        imageB64 = "";
+        $("origImg").hidden = true;
+        $("origImg").removeAttribute("src");
+        $("dzEmpty").hidden = false;
+        $("dzChange").hidden = true;
+        $("dropzone").classList.remove("has-img");
+        $("imgTools").hidden = true;
+        $("fileInput").value = "";
+        closeLightbox();
+        setStatus("等待图片", "idle");
+        setBoardTip(null);
+      }
+
+      function loadImageBlob(blob) {
+        return new Promise((resolve) => {
+          if (!blob || !String(blob.type || "").startsWith("image/")) {
+            showToast("请选择图片文件。", "warn");
+            resolve(false);
+            return;
+          }
+          const reader = new FileReader();
+          reader.onload = () => {
+            const dataUrl = String(reader.result || "");
+            const b64 = dataUrl.split(",", 2)[1] || "";
+            if (!b64) {
+              showToast("读取图片失败。", "err");
+              resolve(false);
+              return;
+            }
+            resetResult();
+            hasImage = true;
+            imageB64 = b64;
+            $("origImg").src = dataUrl;
+            $("origImg").hidden = false;
+            $("dzEmpty").hidden = true;
+            $("dzChange").hidden = false;
+            $("dropzone").classList.add("has-img");
+            $("imgTools").hidden = false;
+            closeLightbox();
+            recognize();
+            resolve(true);
+          };
+          reader.onerror = () => {
+            showToast("读取图片失败。", "err");
+            resolve(false);
+          };
+          reader.readAsDataURL(blob);
+        });
+      }
+
+      function openLightbox() {
+        if (!hasImage) return;
+        const src = $("origImg").src;
+        if (!src) return;
+        const img = $("lightboxImg");
+        img.onload = () => { zoom = 1; applyZoom(); };
+        img.src = src;
+        if (img.complete && img.naturalWidth) { zoom = 1; applyZoom(); }
+        $("lightbox").hidden = false;
+        document.body.classList.add("modal-open");
+      }
+
+      function applyZoom() {
+        const img = $("lightboxImg");
+        if (!img.naturalWidth) return;
+        const base = Math.max(1, 900 / img.naturalWidth);
+        img.style.width = Math.round(img.naturalWidth * base * zoom) + "px";
+        img.style.maxWidth = "none";
+      }
+
+      function closeLightbox() {
+        $("lightbox").hidden = true;
+        document.body.classList.remove("modal-open");
+      }
+
+      // ====================== 导出 ======================
+      function stamp() {
+        const d = new Date();
+        const p = (n) => String(n).padStart(2, "0");
+        return d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + "_" + p(d.getHours()) + p(d.getMinutes());
+      }
+
+      function downloadBlob(blob, filename) {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 3000);
+      }
+
+      function downloadText(text, filename, mime) {
+        downloadBlob(new Blob([text], { type: mime }), filename);
+      }
+
+      function b64ToBytes(b64) {
+        const bin = atob(b64);
+        const arr = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+        return arr;
+      }
+
+      function flashCopy(text) {
+        const el = $("copyHint");
+        el.textContent = "✓ " + text;
+        clearTimeout(copyHintTimer);
+        copyHintTimer = setTimeout(() => { el.textContent = ""; }, 2400);
+      }
+
+      function hasAtoms(molfile) {
+        if (!molfile) return false;
+        const lines = String(molfile).split(/\r?\n/);
+        const counts = lines[3] || "";
+        return parseInt(counts.slice(0, 3), 10) > 0;
+      }
+
+      async function structurePayload() {
+        const smiles = currentSmiles();
+        if (ketcher && boardEngineReady && smiles) {
+          try {
+            const boardSmiles = ((await ketcher.getSmiles()) || "").trim();
+            if (boardSmiles === smiles) {
+              const molfile = await ketcher.getMolfile();
+              if (molfile && hasAtoms(molfile)) return { molfile: molfile };
+            }
+          } catch (_) {}
+        }
+        return smiles ? { smiles: smiles } : null;
+      }
+
+      async function getMolfileText() {
+        const payload = await structurePayload();
+        if (!payload) return null;
+        if (payload.molfile) return payload.molfile;
+        const data = await postJson("api/molfile", payload);
+        return data.molfile || null;
+      }
+
+      function guardExport() {
+        const smiles = currentSmiles();
+        if (!smiles || validity !== "valid") {
+          showToast("请先让 SMILES 通过校验。", "warn");
+          return false;
+        }
+        if (recognizedSmiles && (!confirmed || smiles !== confirmedSmiles)) {
+          showToast("请先核对结构，再点“核对无误”。", "warn");
+          return false;
+        }
+        return true;
+      }
+
+      async function copySmiles() {
+        const smiles = currentSmiles();
+        if (!smiles) { showToast("还没有 SMILES。", "warn"); return; }
+        try {
+          await navigator.clipboard.writeText(smiles);
+          showToast("SMILES 已复制。", "ok");
+        } catch (e) {
+          showToast("复制失败：浏览器不允许访问剪贴板。", "err");
+        }
+      }
+
+      async function copyMolfile() {
+        if (!guardExport()) return;
+        try {
+          const molfile = await getMolfileText();
+          if (!molfile) throw new Error("当前结构无法生成 Molfile");
+          await navigator.clipboard.writeText(molfile);
+          flashCopy("Molfile 已复制");
+        } catch (e) {
+          showToast("复制 Molfile 失败：" + e.message, "err");
+        }
+      }
+
+      async function downloadMol() {
+        if (!guardExport()) return;
+        try {
+          const molfile = await getMolfileText();
+          if (!molfile) throw new Error("当前结构无法生成 Molfile");
+          downloadText(molfile, "structure_" + stamp() + ".mol", "chemical/x-mdl-molfile");
+          flashCopy("Mol 文件已下载");
+        } catch (e) {
+          showToast("导出 Mol 失败：" + e.message, "err");
+        }
+      }
+
+      async function downloadSvg() {
+        if (!guardExport()) return;
+        try {
+          const payload = await structurePayload();
+          if (!payload) throw new Error("还没有结构");
+          const data = await postJson("api/render", Object.assign({ w: 800, h: 640 }, payload));
+          if (!data.svg) throw new Error("服务没有返回 SVG");
+          downloadText(data.svg, "structure_" + stamp() + ".svg", "image/svg+xml");
+          flashCopy("SVG 已下载");
+        } catch (e) {
+          showToast("导出 SVG 失败：" + e.message, "err");
+        }
+      }
+
+      async function downloadCdxml() {
+        if (!guardExport()) return;
+        try {
+          const payload = await structurePayload();
+          if (!payload) throw new Error("还没有结构");
+          const body = Object.assign({ image_sha256: lastImageSha || "" }, payload);
+          const data = await postJson("api/cdxml", body);
+          if (!data.cdxml) throw new Error("服务没有返回 CDXML");
+          downloadText(data.cdxml, "structure_" + stamp() + ".cdxml", "application/xml");
+          flashCopy("CDXML 已下载（" + ((data.bytes || 0) / 1024).toFixed(1) + " KB，ChemDraw 可编辑）");
+        } catch (e) {
+          showToast("导出 CDXML 失败：" + e.message, "err");
+        }
+      }
+
+      async function openInChemDraw() {
+        if (!guardExport()) return;
+        try {
+          const payload = await structurePayload();
+          if (!payload) throw new Error("还没有结构");
+          await postJson("api/open_in_chemdraw", payload);
+          flashCopy("已在 ChemDraw 中打开");
+        } catch (e) {
+          showToast("打开 ChemDraw 失败：" + e.message, "err");
+        }
+      }
+
+      async function downloadPng() {
+        if (!guardExport()) return;
+        try {
+          const payload = await structurePayload();
+          if (!payload) throw new Error("还没有结构");
+          const body = Object.assign({ preset: $("pngSize").value || "single300", image_sha256: lastImageSha || "" }, payload);
+          const data = await postJson("api/png", body);
+          if (!data.png_b64) throw new Error("服务没有返回 PNG");
+          const bytes = b64ToBytes(data.png_b64);
+          downloadBlob(new Blob([bytes], { type: "image/png" }), "structure_" + stamp() + ".png");
+          const px = data.px || ["?", "?"];
+          const mm = data.mm || ["?", "?"];
+          flashCopy("PNG " + px[0] + "×" + px[1] + " px · " + mm[0] + "mm · " + data.dpi + "dpi");
+        } catch (e) {
+          showToast("导出 PNG 失败：" + e.message, "err");
+        }
+      }
+
+      // ====================== 性质计算 ======================
+      function fmtProp(value) {
+        if (value === null || value === undefined || value === "") return "—";
+        if (typeof value === "number") return String(Math.round(value * 10000) / 10000);
+        return String(value);
+      }
+
+      async function showProps() {
+        const payload = await structurePayload();
+        if (!payload) { showToast("还没有结构可以计算。", "warn"); return; }
+        const btn = $("propsBtn");
+        btn.disabled = true;
+        $("propsMeta").textContent = "计算中…";
+        try {
+          const data = await postJson("api/chem/props", payload);
+          const props = data.props || {};
+          let html = '<table class="props-table">';
+          PROP_ROWS.forEach(([key, label]) => {
+            if (Object.prototype.hasOwnProperty.call(props, key)) {
+              html += "<tr><td>" + esc(label) + "</td><td>" + esc(fmtProp(props[key])) + "</td></tr>";
+            }
+          });
+          html += "</table>";
+          $("propsBox").innerHTML = html;
+          $("propsBox").hidden = false;
+          $("propsMeta").textContent = "计算完成 · 用时 " + (data.elapsed !== undefined ? data.elapsed : "?") + " 秒";
+        } catch (e) {
+          showToast("性质计算失败：" + e.message, "err");
+          $("propsMeta").textContent = "由 RDKit 计算";
+        } finally {
+          btn.disabled = false;
+        }
+      }
+
+      async function checkChemAvailable() {
+        try {
+          const resp = await fetch("api/chem/available", { cache: "no-store" });
+          const data = await resp.json();
+          $("propsBar").hidden = !data.available;
+          $("propsMeta").textContent = data.engine === "dsh-chem"
+            ? "由 dsh-chem 引擎（RDKit）计算" : "由本机 RDKit 计算";
+        } catch (_) {
+          // 后端没连上时也保留入口，用户点击会得到明确报错，不再让整块工具凭空消失。
+          $("propsBar").hidden = false;
+        }
+      }
+
+      // ====================== 状态与模式 ======================
+      function persistMode(mode) {
+        try { localStorage.setItem("iosm_rec_mode", mode); } catch (_) {}
+      }
+
+      function initMode() {
+        const sel = $("recMode");
+        let saved = "dual";
+        try { saved = localStorage.getItem("iosm_rec_mode") || "dual"; } catch (_) {}
+        if (["dual", "fast", "decimer"].includes(saved)) sel.value = saved;
+        sel.addEventListener("change", () => {
+          persistMode(sel.value);
+          showToast(MODE_HINTS[sel.value] || "", "ok");
+        });
+      }
+
+      function setModeAvailability(status) {
+        const sel = $("recMode");
+        const fastOpt = Array.from(sel.options).find((opt) => opt.value === "fast");
+        const dualOpt = Array.from(sel.options).find((opt) => opt.value === "dual");
+        if (!fastOpt) return;
+        const mosOff = status.molscribe === "off" || status.molscribe === "failed";
+        if (dualOpt) dualOpt.textContent = mosOff ? "标准 · DECIMER（第二引擎未启用）" : "标准 · DECIMER + MolScribe";
+        MODE_HINTS.dual = mosOff
+          ? "标准：仅运行 DECIMER（第二引擎未启用）。"
+          : "标准：DECIMER + MolScribe 并发，结果会互相核对。";
+        const factTitle = $("factModelTitle");
+        const factSub = $("factModelSub");
+        if (factTitle) factTitle.textContent = mosOff ? "单模型识别" : "双模型交叉";
+        if (factSub) factSub.textContent = mosOff ? "DECIMER（第二引擎未启用）" : "DECIMER × MolScribe";
+        if (mosOff) {
+          fastOpt.disabled = true;
+          fastOpt.textContent = "快速 · MolScribe 不可用";
+          if (sel.value === "fast") {
+            sel.value = "decimer";
+            persistMode("decimer");
+            showToast("MolScribe 不可用，已切回兼容模式。", "warn");
+          }
+        } else if (fastOpt.disabled) {
+          fastOpt.disabled = false;
+          fastOpt.textContent = "快速 · 仅 MolScribe";
+        }
+      }
+
+      async function pollEngine() {
+        try {
+          const resp = await fetch("api/status", { cache: "no-store" });
+          const data = await resp.json();
+          const labels = { unloaded: "引擎待加载", loading: "引擎预热中…", ready: "引擎就绪", failed: "引擎加载失败" };
+          const cls = data.engine === "ready" ? "ready" : data.engine === "failed" ? "failed" : "loading";
+          $("engineBadge").className = "engine-pill " + cls;
+          $("engineText").textContent = labels[data.engine] || "正在检查服务";
+          modelReady = data.engine === "ready";
+          setModeAvailability(data);
+          $("chemDrawBtn").hidden = data.windows === false;
+        } catch (_) {
+          $("engineBadge").className = "engine-pill failed";
+          $("engineText").textContent = "服务未连接";
+          modelReady = false;
+        }
+      }
+
+      // ====================== 事件绑定 ======================
+      function bindEvents() {
+        $("fileInput").addEventListener("change", (e) => {
+          const input = e.target;
+          const file = input.files && input.files[0];
+          input.value = "";
+          if (file) loadImageBlob(file);
+        });
+
+        $("dropzone").addEventListener("click", () => $("fileInput").click());
+        const dz = $("dropzone");
+        ["dragenter", "dragover"].forEach((name) => {
+          dz.addEventListener(name, (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            dz.classList.add("dragover");
+          });
+        });
+        ["dragleave", "drop"].forEach((name) => {
+          dz.addEventListener(name, (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            dz.classList.remove("dragover");
+          });
+        });
+        dz.addEventListener("drop", (e) => {
+          const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+          if (file) loadImageBlob(file);
+        });
+        window.addEventListener("dragover", (e) => {
+          if (e.dataTransfer && Array.from(e.dataTransfer.types || []).includes("Files")) e.preventDefault();
+        });
+        window.addEventListener("drop", (e) => {
+          if (e.defaultPrevented) return;
+          const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+          if (!file || !String(file.type || "").startsWith("image/")) return;
+          e.preventDefault();
+          enterWorkbenchAndLoad(file);
+        });
+        document.addEventListener("paste", (e) => {
+          const items = e.clipboardData && e.clipboardData.items ? Array.from(e.clipboardData.items) : [];
+          const item = items.find((it) => String(it.type || "").startsWith("image/"));
+          if (!item) return;
+          const file = item.getAsFile();
+          if (!file) return;
+          e.preventDefault();
+          enterWorkbenchAndLoad(file);
+        });
+
+        $("origImg").addEventListener("click", (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          openLightbox();
+        });
+        $("zoomBtn").addEventListener("click", openLightbox);
+        $("clearBtn").addEventListener("click", clearAll);
+        $("lightboxClose").addEventListener("click", closeLightbox);
+        $("lightbox").addEventListener("click", closeLightbox);
+        $("lightboxImg").addEventListener("click", (e) => e.stopPropagation());
+        document.addEventListener("keydown", (e) => {
+          if (e.key === "Escape" && !$("lightbox").hidden) closeLightbox();
+        });
+        $("lightbox").addEventListener("wheel", (e) => {
+          if ($("lightbox").hidden) return;
+          e.preventDefault();
+          zoom = Math.min(8, Math.max(0.2, zoom * (e.deltaY < 0 ? 1.2 : 1 / 1.2)));
+          applyZoom();
+        }, { passive: false });
+
+        $("smiles").addEventListener("input", onSmilesInput);
+        $("copySmilesBtn").addEventListener("click", copySmiles);
+        $("retryRecogBtn").addEventListener("click", recognize);
+        $("confirmOkBtn").addEventListener("click", confirmStructure);
+        $("restoreBtn").addEventListener("click", () => {
+          if (!recognizedSmiles) return;
+          applySmilesCandidate(recognizedSmiles, "已还原为识别结果。");
+        });
+
+        $("copyMolBtn").addEventListener("click", copyMolfile);
+        $("downloadMolBtn").addEventListener("click", downloadMol);
+        $("downloadCdxmlBtn").addEventListener("click", downloadCdxml);
+        $("chemDrawBtn").addEventListener("click", openInChemDraw);
+        $("downloadSvgBtn").addEventListener("click", downloadSvg);
+        $("downloadPngBtn").addEventListener("click", downloadPng);
+        $("propsBtn").addEventListener("click", showProps);
+
+        $("retryBoardBtn").addEventListener("click", retryBoard);
+        $("retryBoardInline").addEventListener("click", retryBoard);
+        $("readonlyBtn").addEventListener("click", showReadonlyRender);
+
+        window.addEventListener("ketcher-ready", () => {
+          if (currentView === "workbench") initKetcher();
+        });
+        window.addEventListener("hashchange", parseRoute);
+      }
+
+      function init() {
+        initMode();
+        bindEvents();
+        updateGate();
+        setBoardTip(null);
+        parseRoute();
+        pollEngine();
+        setInterval(pollEngine, 4000);
+        checkChemAvailable();
+      }
+
+      if (document.readyState === "loading") {
+        document.addEventListener("DOMContentLoaded", init);
+      } else {
+        init();
+      }
+    })();
+  </script>
+</body>
+</html>

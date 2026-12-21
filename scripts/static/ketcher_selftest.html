@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>Ketcher 自检</title>
+<link rel="stylesheet" href="/static/ketcher/ketcher.bundle.css">
+<style>
+  body { margin: 0; font-family: "Segoe UI", "Microsoft YaHei", sans-serif; }
+  #ketcher-root { width: 100vw; height: 78vh; }
+  #bar { padding: 8px 12px; font-size: 13px; border-bottom: 1px solid #ddd; display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+  #out { padding: 8px 12px; font-family: Consolas, monospace; font-size: 12px; white-space: pre-wrap; color: #064; }
+  #err { padding: 8px 12px; color: #b00; font-family: Consolas, monospace; font-size: 12px; white-space: pre-wrap; }
+  button { font-size: 12px; padding: 4px 10px; cursor: pointer; }
+</style>
+</head>
+<body>
+<div id="bar">
+  <b>Ketcher 自检</b>
+  <button onclick="run()">跑一遍往返</button>
+  <span id="status">等待 Ketcher…</span>
+</div>
+<div id="ketcher-root"></div>
+<div id="out"></div>
+<div id="err"></div>
+
+<script type="module" src="/static/ketcher/ketcher.bundle.js"></script>
+<script>
+// 这个页面只做一件事：证明 vendor 进来的 Ketcher 能加载、能 set/get。
+// 页面脚本用普通 script（不是 module），所以不能直接 import Ketcher 的 API，
+// 全部通过 window.ketcher 走 —— 这也正是正式页面要用同一个入口。
+window.__selfTest = 'waiting';
+const log = (s) => { document.getElementById('out').textContent += s + '\n'; };
+const err = (s) => { document.getElementById('err').textContent += s + '\n'; window.__selfTest = 'error'; };
+
+window.addEventListener('ketcher-ready', () => {
+  document.getElementById('status').textContent = 'Ketcher 已就绪';
+  window.__selfTest = 'ready';
+});
+
+window.addEventListener('error', e => err('window error: ' + (e.message || e)));
+
+async function run() {
+  const out = {};
+  try {
+    const k = window.ketcher;
+    if (!k) throw new Error('window.ketcher 不存在（onInit 没触发）');
+
+    // 1) 载入 SMILES
+    await k.setMolecule('CC(=O)Oc1ccccc1C(=O)O');
+    out.afterSet = await k.getSmiles();
+    out.molfileHead = (await k.getMolfile()).split('\n').slice(0, 4);
+
+    // 2) 再载入一个带手性的
+    await k.setMolecule('C[C@H](N)C(=O)O');
+    out.stereo = await k.getSmiles();
+
+    // 3) 空画板
+    await k.setMolecule('');
+    out.empty = JSON.stringify(await k.getSmiles());
+
+    // 4) 事件：改结构后 change 是否触发
+    let changed = 0;
+    if (k.editor && typeof k.editor.subscribe === 'function') {
+      try {
+        k.editor.subscribe('change', () => { changed++; });
+      } catch (e) { out.subscribeErr = String(e); }
+    }
+    await k.setMolecule('CCO');
+    out.changedEvents = changed;
+    out.finalSmiles = await k.getSmiles();
+
+    log(JSON.stringify(out, null, 1));
+    window.__selfTestResult = out;
+    window.__selfTest = 'done';
+    document.getElementById('status').textContent = '往返完成';
+  } catch (e) {
+    err('FAIL: ' + (e && e.message ? e.message : e));
+    window.__selfTestResult = { error: String(e) };
+  }
+}
+</script>
+</body>
+</html>
