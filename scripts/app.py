@@ -1854,6 +1854,90 @@ def api_open_in_chemdraw():
     _log_export('chemdraw', data)
     return jsonify({'status': 'ok', 'path': path})
 
+
+def _ppt_copy_unavailable(reason, message):
+    """「复制到 PPT」在本机做不到时的统一回应（前端会改用图片方式）。"""
+    return jsonify({'status': 'unavailable', 'reason': reason, 'message': message})
+
+
+@app.route('/api/copy_to_ppt', methods=['POST'])
+def api_copy_to_ppt():
+    """把结构式以 ChemDraw 原生对象写入本机 Windows 剪贴板，供 PPT 直接粘贴。
+
+    这是本机桌面功能：只有在 Windows 本机用 127.0.0.1 打开时才可用。
+    ChemDraw 通过独立 PowerShell 子进程调用 COM，不能把用户的 ChemDraw 关掉
+    （每次用 New-Object 新建一个不可见实例，只关闭我们自己这个）。云端/其他
+    平台返回 unavailable，由前端改成「图片复制或下载高清 PNG」的降级路径。
+    """
+    data = request.get_json(silent=True) or {}
+    if os.environ.get('IOSM_PPT_COPY', '1') == '0':
+        return _ppt_copy_unavailable('disabled', '本机已关闭直接复制到 PPT 的功能，改用图片方式。')
+    if sys.platform != 'win32':
+        return _ppt_copy_unavailable('not_windows', '当前服务不在 Windows 上，不能写入你电脑的剪贴板，改用图片方式。')
+    remote = (request.remote_addr or '').strip()
+    if (remote not in ('127.0.0.1', '::1')
+            or request.headers.get('X-Forwarded-For')
+            or request.headers.get('X-Real-IP')):
+        return _ppt_copy_unavailable('not_local', '只有在这台 Windows 电脑上用本机地址打开页面，才能直接复制可编辑结构式。')
+    mol = _mol_from_request(data)
+    if mol is None:
+        return jsonify({'status': 'error', 'message': '结构无法解析。'}), 400
+    try:
+        text = mol_to_cdxml(mol, title='structure')
+    except Exception as e:
+        return jsonify({'status': 'error', 'message': 'CDXML 生成失败：%s' % e}), 500
+
+    script = os.path.join(PROJECT_ROOT, 'scripts', 'copy_to_ppt.ps1')
+    if not os.path.isfile(script):
+        return jsonify({'status': 'error', 'message': '缺少复制到 PPT 的辅助脚本（scripts/copy_to_ppt.ps1）。'}), 500
+    ps = os.path.join(os.environ.get('SystemRoot', r'C:\Windows'), 'System32',
+                      'WindowsPowerShell', 'v1.0', 'powershell.exe')
+    if not os.path.isfile(ps):
+        ps = 'powershell.exe'
+
+    path = None
+    try:
+        with tempfile.NamedTemporaryFile('w', encoding='utf-8', suffix='.cdxml',
+                                         prefix='iosm_ppt_', delete=False) as f:
+            f.write(text)
+            path = f.name
+        flags = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
+        proc = subprocess.run(
+            [ps, '-NoProfile', '-STA', '-ExecutionPolicy', 'Bypass',
+             '-File', script, '-CdxmlPath', path],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            timeout=75, creationflags=flags,
+        )
+        out = (proc.stdout or b'').decode('utf-8', errors='replace').strip()
+        err = (proc.stderr or b'').decode('utf-8', errors='replace').strip()
+        last = out.splitlines()[-1] if out else ''
+        try:
+            result = json.loads(last) if last else {}
+        except ValueError:
+            result = {}
+        blob = ' '.join([out, err, str(result.get('error') or '')]).lower()
+        if ('chemdraw_not_available' in blob or 'class not registered' in blob
+                or '80040154' in blob or 'activex component' in blob):
+            return _ppt_copy_unavailable('chemdraw', '本机没有检测到可用的 ChemDraw，改用图片方式。')
+        if proc.returncode != 0 or not result.get('ok'):
+            detail = result.get('error') or err or ('退出码 %s' % proc.returncode)
+            return jsonify({'status': 'error',
+                            'message': '写入剪贴板失败：%s' % str(detail)[:300]}), 500
+        _log_export('ppt', data)
+        return jsonify({'status': 'ok', 'engine': 'chemdraw',
+                        'message': '结构式已复制，打开 PowerPoint 直接粘贴即可。'})
+    except subprocess.TimeoutExpired:
+        return jsonify({'status': 'error',
+                        'message': 'ChemDraw 没有响应（可能被激活/更新弹窗挡住）。请手动打开一次 ChemDraw 后再试。'}), 500
+    except Exception as e:
+        return jsonify({'status': 'error', 'message': '复制到 PPT 失败：%s' % e}), 500
+    finally:
+        if path:
+            try:
+                os.remove(path)
+            except OSError:
+                pass
+
 # ---- 可选：把本机装的 dsh-chem 引擎当子进程用（点了才用，没装就整体不可用）----
 # 为什么走子进程而不是 import：他的引擎钉 rdkit==2026.9.1 + pywin32，跑在独立的
 # %LOCALAPPDATA%\dsh-chem\runtime 里；我们这边是 TF≤2.20 的另一套，合库必然互相升级。

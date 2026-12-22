@@ -42,6 +42,16 @@ RDKit is used for molecule parsing, canonicalization, property calculation, and
 rendering. It is distributed under the BSD 3-Clause License:
 <https://github.com/rdkit/rdkit/blob/master/license.txt>.
 
+## ChemDraw (optional, not bundled)
+
+The "复制到 PPT" (copy to PowerPoint) and "用 ChemDraw 打开" (open in ChemDraw)
+features can interact with a locally installed ChemDraw application on Windows via
+`scripts/copy_to_ppt.ps1` and the operating system's file association. ChemDraw is
+commercial software from Revvity Signals Software and is **not** included in this
+repository or its release archives. Users need their own valid ChemDraw installation
+and license to use those features. No ChemDraw binaries, license keys, or other
+proprietary files are redistributed here.
+
 ## Other dependencies
 
 Dependencies listed in `requirements.txt` (Flask, TensorFlow, RapidOCR, Pillow,

@@ -4,6 +4,8 @@
 
 > 设计原则：**机器出草案，人来校对**。识别结果不是最终答案，导出前请逐键核对。
 
+当前版本：v1.1.0 · [更新记录](CHANGELOG.md)
+
 ![工作台截图](docs/workbench.png)
 
 <details>
@@ -25,6 +27,7 @@
 - 图内文字标签 OCR：识别 `Ph`、`OMe`、`TBS` 等标签，并提醒“图上有、结果里没有”的情况。
 - 可编辑画板：[Ketcher](https://github.com/epam/ketcher)，离线内置，支持修改键、原子、环、电荷、立体键和撤销/重做。
 - 导出：SMILES、`.mol`（V2000）、`.cdxml`（ChemDraw 原生格式）、SVG、PNG。
+- **复制到 PPT**：Windows 本机装有 ChemDraw 时，一键写入可编辑的 ChemDraw 对象，到 PowerPoint 里直接粘贴；其他环境自动降级为高清 PNG。
 - PNG 可按期刊尺寸输出：单栏 82.6 mm / 双栏 177.8 mm，300 或 600 dpi，并把物理尺寸写进图片元数据。
 - 分子性质：分子式、分子量、精确质量、logP、TPSA、氢键给受体、可旋转键、QED、InChIKey 等（内置 RDKit 计算）。
 - 数据不出本机：除可选 MolScribe 模型外，识别和导出全部在本地完成。
@@ -46,7 +49,8 @@
 3. 第一次启动需要加载模型（约几十秒），耐心等待；之后会快一些。
 
 > 建议把项目文件夹放在**不含中文和空格**的路径下，兼容性更好。  
-> 首次安装依赖和下载模型需要联网；之后识别和导出不需要联网（Ketcher 也是离线资源）。
+> 首次安装依赖和下载模型需要联网；之后识别和导出不需要联网（Ketcher 也是离线资源）。  
+> 「复制到 PPT」和「用 ChemDraw 打开」需要本机另外安装 ChemDraw（Windows）；不装也能使用识别、画板、其他导出格式和性质计算。
 
 ## 手动安装（macOS / Linux / 高级用户）
 
@@ -88,8 +92,18 @@ python scripts/app.py
 | `.cdxml` | ChemDraw 原生可编辑文件，双击即可打开；生成不要求本机安装 ChemDraw |
 | SVG | 矢量图，适合插入文档或继续排版 |
 | PNG | 位图；可选栏宽和 dpi，适合 Word / PPT / 投稿 |
+| 复制到 PPT | 直接到 PowerPoint 的剪贴板：本机 ChemDraw 对象，或自动降级的 PNG |
 
 “用 ChemDraw 打开”按钮会写一个临时 `.cdxml` 并调用系统关联打开，需要本机已安装 ChemDraw（Windows）。
+
+**复制到 PPT** 的规则：
+
+- Windows 本机通过 `127.0.0.1` / `localhost` 打开页面，且本机装有 ChemDraw：点击后会在后台调用 ChemDraw，
+  把当前结构以可编辑的 ChemDraw 对象写入系统剪贴板。打开 PowerPoint 直接 `Ctrl+V` 即可，双击还能回到 ChemDraw 编辑。
+  首次需要启动 ChemDraw，通常要等 **10–30 秒**。
+- 云端页面、没装 ChemDraw 或其他系统：按钮会自动降级为图片模式。能访问安全剪贴板时复制一张高清 PNG；
+  如果不能（例如纯 HTTP 的公网页面），则自动下载一张 PNG，插入 PPT 即可。
+- 当结构式刚识别完或刚改过，仍要按页面要求先确认，导出区才会出现。
 
 ## 识别不准时怎么处理
 
@@ -172,6 +186,7 @@ python scripts/app.py
 - **Ketcher / Indigo**（离线内置画板及引擎）：Apache License 2.0，<https://github.com/epam/ketcher>、<https://github.com/epam/indigo>
 - **RDKit**：BSD 3-Clause，<https://github.com/rdkit/rdkit>
 - **Flask**、**TensorFlow**、**RapidOCR**、**Pillow** 等依赖遵循各自的开源许可证
+- **ChemDraw**（可选，不随本仓库分发）：用于「复制到 PPT」与「用 ChemDraw 打开」，需要用户自行安装并持有其许可
 
 画板离线包（Ketcher / Indigo）的许可证和 NOTICE 见 `licenses/`。
 
@@ -181,7 +196,7 @@ python scripts/app.py
 
 A local web app that turns a single chemical structure drawing into an editable molecule:
 
-**screenshot → DECIMER OCSR → Ketcher canvas → SMILES / MOL / CDXML / SVG / PNG**
+**screenshot → DECIMER OCSR → Ketcher canvas → SMILES / MOL / CDXML / SVG / PNG / copy to PowerPoint (ChemDraw object on Windows, PNG fallback elsewhere)**
 
 It is **not** a static-only site: the UI is static HTML/CSS/JS, but recognition and structure processing require the bundled Flask/Python backend, so GitHub Pages cannot host the full application.
 

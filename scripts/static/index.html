@@ -1008,6 +1008,10 @@
             <p>CDXML 是 ChemDraw 原生可编辑格式，推荐用它；.mol 也可以。SVG 适合继续排版，PNG 会按期刊栏宽和 dpi 输出。</p>
           </details>
           <details class="faq-item">
+            <summary>怎么把结构式贴进 PPT？</summary>
+            <p>在 Windows 本机打开页面并且装了 ChemDraw 时，点“复制到 PPT”会写入一个 ChemDraw 对象，在 PowerPoint 里直接粘贴即可，双击还能回到 ChemDraw 编辑。首次需要启动 ChemDraw，通常要等 10–30 秒。云端或没有 ChemDraw 时会自动改用图片方式：能写剪贴板就复制高清图片，否则下载一张 PPT 用 PNG，插入即可。</p>
+          </details>
+          <details class="faq-item">
             <summary>图片会被传到别的地方吗？</summary>
             <p>这个应用默认在本机运行，识别走本地模型，图片不离开当前环境。如果你访问的是远程部署版，图片会发到那台服务器上处理。</p>
           </details>
@@ -1187,6 +1191,7 @@
             <div class="export-group">
               <span class="export-label">编辑格式</span>
               <div class="btn-row">
+                <button type="button" class="btn btn-sm btn-primary" id="copyPptBtn" title="本机装有 ChemDraw 时复制为可编辑对象；其他环境自动改为图片方式">复制到 PPT</button>
                 <button type="button" class="btn btn-sm btn-quiet" id="copyMolBtn">复制 Molfile</button>
                 <button type="button" class="btn btn-sm btn-quiet" id="downloadMolBtn">下载 .mol</button>
                 <button type="button" class="btn btn-sm btn-quiet" id="downloadCdxmlBtn">下载 CDXML</button>
@@ -2503,6 +2508,65 @@
         }
       }
 
+      async function fallbackPptImage(body, notice) {
+        try {
+          const data = await postJson("api/png", Object.assign({ preset: "single600" }, body));
+          if (!data.png_b64) throw new Error("服务没有返回 PNG");
+          const bytes = b64ToBytes(data.png_b64);
+          const blob = new Blob([bytes], { type: "image/png" });
+          if (navigator.clipboard && navigator.clipboard.write && window.ClipboardItem) {
+            try {
+              await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
+              showToast(notice || "当前环境不能复制可编辑对象，已复制高清图片。", "ok");
+              flashCopy("已复制为高清图片，可直接粘贴到 PPT");
+              return;
+            } catch (_) {}
+          }
+          downloadBlob(blob, "structure_" + stamp() + ".png");
+          showToast(notice || "当前环境不能写入剪贴板，已下载 PPT 高清 PNG，插入即可。", "ok");
+          flashCopy("已下载 PPT 高清 PNG，插入即可");
+        } catch (e) {
+          showToast("复制到 PPT 失败：" + e.message, "err");
+        }
+      }
+
+      async function copyToPpt() {
+        if (!guardExport()) return;
+        const btn = $("copyPptBtn");
+        const label = btn.textContent;
+        btn.disabled = true;
+        btn.textContent = "正在复制…";
+        showToast("正在准备可粘贴到 PPT 的结构式（首次需要启动 ChemDraw，可能要等 10–30 秒）…");
+        try {
+          const payload = await structurePayload();
+          if (!payload) { showToast("还没有结构。", "warn"); return; }
+          const body = Object.assign({ image_sha256: lastImageSha || "" }, payload);
+          let resp = null;
+          let data = {};
+          try {
+            resp = await fetch("api/copy_to_ppt", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify(body)
+            });
+            try { data = await resp.json(); } catch (_) {}
+          } catch (_) { data = {}; }
+          if (resp && resp.ok && data.status === "ok") {
+            flashCopy("已复制：打开 PPT 直接粘贴");
+            showToast("已复制为 ChemDraw 对象，可直接粘贴到 PowerPoint。", "ok");
+            return;
+          }
+          if (data.status === "unavailable") {
+            await fallbackPptImage(body, data.message);
+            return;
+          }
+          await fallbackPptImage(body, "复制可编辑对象失败，已改用图片。");
+        } finally {
+          btn.disabled = false;
+          btn.textContent = label;
+        }
+      }
+
       async function downloadPng() {
         if (!guardExport()) return;
         try {
@@ -2708,6 +2772,7 @@
           applySmilesCandidate(recognizedSmiles, "已还原为识别结果。");
         });
 
+        $("copyPptBtn").addEventListener("click", copyToPpt);
         $("copyMolBtn").addEventListener("click", copyMolfile);
         $("downloadMolBtn").addEventListener("click", downloadMol);
         $("downloadCdxmlBtn").addEventListener("click", downloadCdxml);
