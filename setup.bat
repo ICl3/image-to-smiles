@@ -3,11 +3,15 @@ setlocal
 title Image-to-SMILES App Setup
 chcp 65001 >nul
 cd /d "%~dp0"
+set "MOS_READY=0"
+set "PAUSE_CMD=call :pause_maybe"
+if /i "%~1"=="--no-pause" set "PAUSE_CMD=call :pause_maybe --no-pause"
 
 echo ============================================================
 echo   Image-to-SMILES App - One-click Setup
 echo   1) find Python  2) create venv  3) install dependencies
-echo   4) download recognition model weights  5) verify
+echo   4) download DECIMER weights  5) install MolScribe
+echo   6) verify
 echo ============================================================
 echo.
 echo   NOTE: TensorFlow is large (~500 MB download, ~2 GB on disk).
@@ -48,7 +52,7 @@ echo.
 set /p OPENPAGE=Open the download page now? [Y/N]:
 if /i "%OPENPAGE%"=="Y" start "" https://www.python.org/downloads/release/python-31210/
 echo.
-pause
+%PAUSE_CMD%
 exit /b 1
 
 :python_found
@@ -63,7 +67,7 @@ echo   This app needs 64-bit Python 3.10 - 3.13.
 %PYTHON% --version
 %PYTHON% -c "import struct; print(str(struct.calcsize('P')*8) + ' bit')"
 echo.
-pause
+%PAUSE_CMD%
 exit /b 1
 
 :python_ok
@@ -79,7 +83,7 @@ echo [..] Creating virtual environment "venv" ...
 %PYTHON% -m venv venv
 if not errorlevel 1 goto :venv_created_ok
 echo [ERROR] Failed to create venv. Delete the "venv" folder and retry.
-pause
+%PAUSE_CMD%
 exit /b 1
 
 :venv_exists
@@ -99,7 +103,7 @@ echo.
 echo [ERROR] Could not delete the "venv" folder.
 echo   A program may be using it. Close all other windows, delete the
 echo   "venv" folder manually, then rerun setup.bat.
-pause
+%PAUSE_CMD%
 exit /b 1
 
 :venv_rebuild_ok
@@ -108,7 +112,7 @@ echo [..] Creating virtual environment "venv" ...
 %PYTHON% -m venv venv
 if not errorlevel 1 goto :venv_created_ok
 echo [ERROR] Failed to create venv. Delete the "venv" folder and retry.
-pause
+%PAUSE_CMD%
 exit /b 1
 
 :venv_ready
@@ -119,7 +123,7 @@ set "PIP=venv\Scripts\python.exe -m pip"
 %PIP% --version >nul 2>nul
 if not errorlevel 1 goto :pip_ok
 echo [ERROR] venv\Scripts\python.exe is broken. Delete "venv" and rerun.
-pause
+%PAUSE_CMD%
 exit /b 1
 
 REM ============================================================
@@ -149,7 +153,7 @@ if not errorlevel 1 goto :install_done
 echo.
 echo [ERROR] Dependency install failed. Check your network and retry:
 echo     venv\Scripts\python.exe -m pip install -r requirements.txt
-pause
+%PAUSE_CMD%
 exit /b 1
 
 REM ============================================================
@@ -169,10 +173,39 @@ echo   You can retry later with:  venv\Scripts\python.exe scripts\download_model
 goto :verify
 
 :models_ok
-echo [OK] Model weights are in place.
+echo [OK] DECIMER model weights are in place.
 
 REM ============================================================
-REM 5. Verify the installation actually works (real engine load).
+REM 5. Install the second recognition engine MolScribe.
+REM    An existing compatible PyTorch / MolScribe environment is reused.
+REM    Failure here is not fatal: the app still works with DECIMER only.
+REM ============================================================
+if /i "%IOSM_SETUP_MOLSCRIBE%"=="0" goto :verify
+echo.
+echo [..] Setting up the MolScribe second engine ...
+venv\Scripts\python.exe scripts\install_molscribe.py
+if errorlevel 1 goto :mos_install_failed
+echo.
+echo [..] Downloading the MolScribe model weight (~1.08 GB, with resume) ...
+venv\Scripts\python.exe scripts\download_molscribe.py
+if errorlevel 1 goto :mos_weight_failed
+set "MOS_READY=1"
+echo [OK] MolScribe second engine is ready.
+goto :verify
+
+:mos_install_failed
+echo [WARN] MolScribe environment setup failed.
+echo   The app still works with DECIMER only. Retry later with:
+echo   venv\Scripts\python.exe scripts\install_molscribe.py
+goto :verify
+
+:mos_weight_failed
+echo [WARN] MolScribe model weight download failed. Retry later with:
+echo   venv\Scripts\python.exe scripts\download_molscribe.py
+goto :verify
+
+REM ============================================================
+REM 6. Verify the installation actually works (real engine load).
 REM ============================================================
 :verify
 echo.
@@ -183,14 +216,23 @@ if not errorlevel 1 goto :verify_ok
 echo.
 echo [ERROR] Verification failed - see the messages above.
 echo   Check your network, then rerun setup.bat.
-pause
+%PAUSE_CMD%
 exit /b 1
 
 :verify_ok
 echo.
 echo ============================================================
 echo   Setup finished!  (environment verified OK)
-echo   Double-click start_app.bat to launch the web app.
+if "%MOS_READY%"=="1" echo   Recognition engines: DECIMER + MolScribe
+if not "%MOS_READY%"=="1" echo   Recognition engines: DECIMER only
+echo   Launch with the desktop shortcut or the launcher .bat file.
+echo   Tip: run scripts\make_shortcut.py to add a desktop shortcut.
 echo ============================================================
 echo.
+%PAUSE_CMD%
+goto :eof
+
+:pause_maybe
+if /i "%~1"=="--no-pause" exit /b 0
 pause
+exit /b 0

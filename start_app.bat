@@ -5,7 +5,7 @@ chcp 65001 >nul
 cd /d "%~dp0"
 
 echo ============================================================
-echo   Image-to-SMILES App - Web App Launcher
+echo   Image-to-SMILES App - Desktop Launcher
 echo ============================================================
 echo.
 
@@ -30,15 +30,17 @@ exit /b 1
 :check_ok
 echo.
 echo ============================================================
-echo   Starting the web app...
-echo   A browser tab will open automatically once the server is ready.
-echo   Keep this black window open; closing it stops the server.
-echo   The recognition engine warms up in the background right
+echo   Starting the desktop app...
+echo   A native window will open automatically once the server is ready.
+echo   If no native window is available, the browser UI is used instead.
+echo   Tip: pass --browser to force the browser UI.
+echo   Keep this black window open; closing it stops the app.
+echo   The recognition engines warm up in the background right
 echo   after startup (usually under 1 minute).
 echo ============================================================
-venv\Scripts\python.exe scripts\app.py
+venv\Scripts\python.exe scripts\desktop.py %*
 echo.
 echo ============================================================
-echo   The server has stopped. You can close this window now.
+echo   The app has stopped. You can close this window now.
 echo ============================================================
 pause

@@ -26,15 +26,33 @@ The upstream Ketcher NOTICE lists dependencies under several other licenses
 
 Recognition uses [DECIMER Image Transformer](https://github.com/Kohulan/DECIMER-Image_Transformer)
 (MIT License). DECIMER and its TensorFlow dependencies are installed from PyPI by
-`setup.bat`; they are not bundled in this repository. Model weights are downloaded
+the setup scripts; they are not bundled in this repository. Model weights are downloaded
 from the public Zenodo record referenced by `scripts/download_models.py` and are not
 redistributed here.
 
-## MolScribe (optional)
+## MolScribe
 
-[MolScribe](https://github.com/thomas0809/MolScribe) is an optional second recognition
-engine (MIT License). It, its PyTorch dependencies, and its model weights are not
-bundled in this repository.
+The source tree at `molscribe_trial/MolScribe-main/` is
+[MolScribe](https://github.com/thomas0809/MolScribe) by Yujie Qian, used as a second
+recognition engine under the MIT License (Copyright (c) 2022 Yujie Qian). The full
+license text is in `licenses/MolScribe-LICENSE.txt`. MolScribe's model weights
+(`swin_base_char_aux_1m.pth`, downloaded during setup) and its PyTorch dependencies
+are not redistributed in this repository.
+
+MolScribe's source tree includes prebuilt Indigo libraries under
+`molscribe_trial/MolScribe-main/molscribe/indigo/lib/`, distributed under the
+Apache License, Version 2.0; see `licenses/Indigo-LICENSE.txt`.
+
+Minimal compatibility shims for running MolScribe on newer Python versions live in
+`molscribe_trial/shims/`:
+
+- `shims/onmt/` contains small stubs and code derived from
+  [OpenNMT-py](https://github.com/OpenNMT/OpenNMT-py) (MIT License,
+  Copyright (c) 2017-Present OpenNMT); full license:
+  `licenses/OpenNMT-py-LICENSE.txt`.
+- `shims/SmilesPE/` contains a minimal tokenizer shim based on
+  [SmilesPE](https://github.com/XinhaoLi74/SmilesPE) (Apache License, Version 2.0,
+  Copyright Xinhao Li); full license: `licenses/SmilesPE-LICENSE.txt`.
 
 ## RDKit
 
@@ -55,5 +73,8 @@ proprietary files are redistributed here.
 ## Other dependencies
 
 Dependencies listed in `requirements.txt` (Flask, TensorFlow, RapidOCR, Pillow,
-OpenCV, NumPy, and transitive dependencies) are installed from PyPI and remain under
-their respective licenses. Refer to each project's distribution for the full text.
+OpenCV, NumPy, pywebview, and transitive dependencies) are installed from PyPI and
+remain under their respective licenses. `pywebview` is distributed under the BSD
+3-Clause License; Tkinter (used for the Windows setup wizard) is part of Python under
+the Python Software Foundation License. Refer to each project's distribution for the
+full text.

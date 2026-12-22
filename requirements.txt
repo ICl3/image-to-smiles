@@ -21,6 +21,10 @@ flask>=3.0
 # 没装也能跑（app.py 里会优雅跳过）；服务器 2G 内存上默认关：IOSM_LABEL_OCR=0。
 rapidocr_onnxruntime>=1.4
 
+# 原生桌面窗口（scripts/desktop.py）。缺失时自动回退默认浏览器，不影响识别。
+# Windows 上用 WebView2；Linux/macOS 上若系统没有 WebKit/GTK 也会自动回退浏览器。
+pywebview>=6.0,<7
+
 # 以下由 decimer 自动带入，无需显式安装：
 #   opencv-python / pillow-heif / pystow / efficientnet / selfies / pyyaml / h5py
 # numpy 不手动 pin：TF 与 RDKit 各自声明兼容范围，pip 会解出共同满足的版本；

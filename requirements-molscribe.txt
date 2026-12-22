@@ -1,0 +1,12 @@
+# MolScribe 第二识别模型的独立运行环境依赖（Python 3.10–3.14）。
+# torch / torchvision 由 scripts/install_molscribe.py 单独安装（优先复用机器上已有的 torch）。
+# 版本组合已在本机 Python 3.12（CPU）和 Python 3.14（复用已有 CUDA torch）实测。
+numpy>=1.24
+pandas
+matplotlib
+opencv-python-headless>=4.8
+pillow
+scipy
+rdkit
+timm==0.4.12
+albumentations==2.0.8

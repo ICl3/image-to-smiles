@@ -319,7 +319,7 @@ class _LegacyPredictor:
 USE_HANDDRAWN = os.environ.get('IOSM_HANDDRAWN', '0') != '0'
 
 
-# ---- 可选的 MolScribe 第二引擎（PyTorch + GPU，独立 venv，常驻子进程）----
+# ---- 可选的 MolScribe 第二引擎（PyTorch，CPU 或 GPU，独立 venv，常驻子进程）----
 # 为什么用子进程而不是 import：MolScribe 要 torch + 一堆 2023 年的旧依赖，
 # 和应用 venv 的 TF 2.18 是两套世界；它只通过「stdin/stdout 一行一个 JSON」
 # 通信（和 dsh-chem 桥同一思路），进程边界让两边互不影响。
@@ -327,7 +327,8 @@ USE_HANDDRAWN = os.environ.get('IOSM_HANDDRAWN', '0') != '0'
 MOS_ENABLED = os.environ.get('IOSM_MOS', '1') != '0'
 MOS_HOME = os.environ.get('IOSM_MOLSCRIBE_HOME') or os.path.join(PROJECT_ROOT, 'molscribe_trial')
 MOS_CKPT = os.environ.get('IOSM_MOLSCRIBE_CKPT') or os.path.join(MOS_HOME, 'swin_base_char_aux_1m.pth')
-MOS_PY = os.environ.get('IOSM_MOLSCRIBE_PY') or os.path.join(MOS_HOME, 'venv', 'Scripts', 'python.exe')
+MOS_PY = os.environ.get('IOSM_MOLSCRIBE_PY') or os.path.join(
+    MOS_HOME, 'venv', *(['Scripts', 'python.exe'] if sys.platform == 'win32' else ['bin', 'python']))
 MOS_WORKER = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'molscribe_worker.py')
 MOS_TIMEOUT = float(os.environ.get('IOSM_MOS_TIMEOUT', '20'))
 
@@ -335,7 +336,7 @@ MOS_TIMEOUT = float(os.environ.get('IOSM_MOS_TIMEOUT', '20'))
 class _MosWorker:
     """MolScribe 常驻 worker 的管理器（启动/请求/状态）。
 
-    模型加载 3 秒 + GPU 首次推理预热约 12 秒，所以必须常驻、且启动放在后台；
+    模型加载 3 秒 + 首次推理预热约 12 秒（CPU 更慢），所以必须常驻、且启动放在后台；
     启动期间识别走 DECIMER（并显式告诉前端"第二引擎启动中"），绝不静默假装
     双模型已经生效。
     """
@@ -350,6 +351,7 @@ class _MosWorker:
         self._next_id = 0
         self._err = ''
         self.restart_count = 0
+        self.device = ''
 
     def can_start(self):
         return (MOS_ENABLED and os.path.isfile(MOS_PY) and os.path.isfile(MOS_CKPT)
@@ -448,7 +450,7 @@ class _MosWorker:
                 self.state = 'failed'
                 print(f'[app] MolScribe worker 启动失败：{self._err or "超时"}（识别退回 DECIMER）')
             elif self.proc is proc:
-                print(f'[app] MolScribe 第二引擎就绪（GPU，{time.time()-t0:.0f}s）')
+                print(f'[app] MolScribe 第二引擎就绪（{self.device or "CPU/GPU"}，{time.time()-t0:.0f}s）')
         except Exception as e:
             if self.proc is proc or self.proc is None:
                 self.state = 'failed'
@@ -470,6 +472,7 @@ class _MosWorker:
                     with self._lock:
                         if self.proc is proc:
                             self.state = 'ready'
+                            self.device = str(obj.get('device') or '')
                     continue
                 with self._lock:
                     q = self._pending.pop(obj.get('id'), None)
@@ -491,7 +494,7 @@ class _MosWorker:
                 print('[app] MolScribe worker 已退出（识别退回 DECIMER）', flush=True)
 
     def shutdown(self):
-        """应用退出时结束 worker（避免留下占着 GPU 的孤儿进程）。"""
+        """应用退出时结束 worker（避免留下占用显存/CPU 的孤儿进程）。"""
         try:
             if self.proc is not None and self.proc.poll() is None:
                 self.proc.terminate()
@@ -848,13 +851,14 @@ def index():
 
 @app.route('/api/status')
 def api_status():
-    # 顺带把 MolScribe 第二引擎拉起来（模型加载 + GPU 预热 ~15s，后台进行）。
+    # 顺带把 MolScribe 第二引擎拉起来（模型加载 + 预热 ~15s，CPU 更慢，后台进行）。
     # 页面轮询 status 就能让它提前就绪，不占用户第一次识别的等待。
     _MOS.start_async()
     return jsonify({'engine': _decimer_state,
                     'weights_present': _weights_present(),
                     # 第二引擎状态：off / idle / starting / ready / failed
                     'molscribe': _MOS.state,
+                    'molscribe_device': getattr(_MOS, 'device', ''),
                     # 前端据此隐藏「用 ChemDraw 打开」——那是 Windows + 本机装 ChemDraw 才有的能力
                     'platform': sys.platform,
                     'windows': sys.platform == 'win32',
@@ -1382,7 +1386,7 @@ def api_recognize():
 
 
 def _mos_fast_result(mos, img, img_sha, cache_key, t0):
-    """快速模式：只用 MolScribe（GPU）出一个结果。刻意轻量（不跑 OCR/多变体）。"""
+    """快速模式：只用 MolScribe（CPU 或 GPU）出一个结果。刻意轻量（不跑 OCR/多变体）。"""
     warnings = []
     smi = (mos.get('smiles') or '').strip()
     canon = chem_validate.canonical(smi) or smi
@@ -1401,7 +1405,7 @@ def _mos_fast_result(mos, img, img_sha, cache_key, t0):
     suspicion = chem_validate.suspect_label_misread(result.get('smiles') or smi)
     if suspicion:
         warnings.append(suspicion)
-    warnings.append('快速模式：只跑了 MolScribe（GPU），未经 DECIMER 交叉复核；'
+    warnings.append('快速模式：只跑了 MolScribe（%s），未经 DECIMER 交叉复核；' % (_MOS.device or 'CPU/GPU') +
                     '需要更稳时切到「标准（双模型）」。')
     _collect_image(img, img_sha)
     _collect_append('samples.jsonl', {
@@ -1484,7 +1488,7 @@ def _recognize_impl():
             print(f'[app] 缓存命中（{mode}/{img_sha[:12]}…）。')
             return jsonify(result)
 
-    # 需要第二引擎的模式：惰性启动（模型加载 + GPU 预热约 15s，不阻塞本请求）
+    # 需要第二引擎的模式：惰性启动（模型加载 + 预热约 15s，不阻塞本请求）
     if mode in ('dual', 'fast'):
         _MOS.start_async()
 
