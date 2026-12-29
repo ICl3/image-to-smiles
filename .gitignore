@@ -52,6 +52,7 @@ molscribe_trial/compare_deg_sample.json
 # 云服务器远程入口与 SSH 隧道脚本含本机口令/密钥路径，只留本地，不进仓库
 远程使用.bat
 tunnel.vbs
+deploy/remote/
 
 # OCSRGlyph 调研试用（venv/权重/临时脚本，不入库；结论见 SECURITY/文档）
 ocsr_trial/
@@ -60,6 +61,10 @@ ocsr_trial/
 scripts/_test_*.py
 scripts/_probe_res.py
 scripts/backup/2026-12-28-v13/
+scripts/backup/2026-12-29-launchers/
+scripts/backup/2026-12-29-launcher-move/
+# 发布产物（由发布脚本生成，不入库）
+/SHA256SUMS.txt
 
 # 从论文 PDF 抽出的实拍结构图/结果（体积大、含论文图片，不入库）
 test_images/real/

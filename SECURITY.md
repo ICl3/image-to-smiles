@@ -20,8 +20,8 @@
 | 剪贴板 | 「复制到 PPT」 | 只有 Windows 本机 + ChemDraw 可用时才走 OLE 对象；可用 `IOSM_PPT_COPY=0` 关闭 |
 | 启动 ChemDraw | 「复制到 PPT」/「用 ChemDraw 打开」 | 通过本机 ChemDraw 自动化或文件关联；会启动你已安装的 ChemDraw |
 | 下载模型权重 | 首次安装/首次识别 | 从 Zenodo、Hugging Face 等公开源下载；位置在 `~/.data/DECIMER-V2/` 等，不下载到项目目录 |
-| 原地升级 | 运行 `升级图片转SMILES.bat` | 只覆盖所选旧版目录里的程序、脚本、文档；保留 `venv/`、模型、`data/`、设置；备份与日志写到 `%LOCALAPPDATA%\ImageToSMILES\`；可先看 `--dry-run` 清单 |
-| 安装前检查已有安装 | 安装向导或 `setup.bat` | 只读检查桌面/开始菜单快捷方式、开机自启和常见目录；发现已有安装时停止新建，避免重复 venv 与覆盖快捷方式；只有显式 `--allow-new` 才另装独立副本 |
+| 原地升级 | 双击根目录 `图片转SMILES.bat` → 向导「升级已安装版本」（或命令行 `scripts\upgrade_app.py`） | 只覆盖所选旧版目录里的程序、脚本、文档，并清理旧根目录的旧启动器；保留 `venv/`、模型、`data/`、设置；旧启动器随备份保存、可回滚；备份与日志写到 `%LOCALAPPDATA%\ImageToSMILES\`；可先看 `--dry-run` 清单 |
+| 安装前检查已有安装 | 根目录 `图片转SMILES.bat` → 安装向导，或 `scripts\setup.bat` | 只读检查桌面/开始菜单快捷方式、开机自启和常见目录；发现已有安装时停止新建，避免重复 venv 与覆盖快捷方式；只有显式 `--allow-new` 才另装独立副本 |
 
 **不做的事**：不静默联网上传截图、不读取浏览器历史/聊天记录/其他文件、不修改系统安全设置、不装服务/驱动、不创建隐藏计划任务、不常驻后台录屏或键盘记录。云端公开部署是另一套模式（见 `deploy/README.md`），会明确提示“上传到服务器识别”。
 
@@ -30,10 +30,11 @@
 - `scripts/make_shortcut.py` 重写为纯 ctypes COM；移除了旧版 `powershell -EncodedCommand <Base64>` 和 `-ExecutionPolicy Bypass` 调用。v1.2.0 公开包里的旧快捷方式脚本是杀毒软件最容易报“可疑 PowerShell”的点。
 - 本地服务加 **Host 校验 + Origin/Fetch-Metadata 校验 + 每进程随机 token**；`/api/open_in_chemdraw`、`/api/copy_to_ppt` 只有回环本机请求可用；安全响应头（`X-Frame-Options: DENY`、`frame-ancestors 'none'` 等）。
 - 识别与导出接口加 **图片大小/像素上限、并发上限、限流**，公开模式更严格；服务器模式没配口令又没显式开公开模式时**拒绝启动**。
-- 托盘、自启、快捷键全部走 Windows 原生/标准库 API；不新增 `.vbs`、不写隐藏启动脚本。`tunnel.vbs` / `远程使用.bat` 只用于作者本机连云服务器，**不进入公开仓库和发布包**。
+- 托盘、自启、快捷键全部走 Windows 原生/标准库 API；不新增 `.vbs`、不写隐藏启动脚本。`tunnel.vbs` / `远程使用.bat`（现放在 `deploy\remote\`）只用于作者本机连云服务器，**不进入公开仓库和发布包**。
 - 发布包附 `SHA256SUMS.txt`；公开仓库与发布包剔除 `venv/`、模型权重、个人数据、研究用 trial 目录和测试缓存。
-- v1.3.1 的 `升级图片转SMILES.bat` 只启动 `scripts/upgrade_app.py`（纯 Python 标准库，无编码命令、无隐藏窗口、不写计划任务/服务）；升级时只写所选旧版目录与 `%LOCALAPPDATA%\ImageToSMILES\` 的备份/日志，不动 `venv/`、模型权重、`data/`、设置与开机自启。
-- v1.3.2 新增 `scripts/setup_guard.py`：安装向导和 `setup.bat` 在创建 venv 前检查本机是否已有安装；检测到时停止新建，改为打开/原地升级已有版本，避免在解压目录重复建一套约 3GB 的环境并把桌面快捷方式改指过去。检查只读扫描快捷方式、自启项和常见目录；只有用户显式 `setup.bat --allow-new`（或升级器为原地更新设置的环境变量）才放行。升级工具本身会在运行 `setup.bat` 时带上该放行标记，因此原地升级不受影响。
+- v1.3.1 的 `升级图片转SMILES.bat` 只启动 `scripts/upgrade_app.py`（纯 Python 标准库，无编码命令、无隐藏窗口、不写计划任务/服务）；升级时只写所选旧版目录与 `%LOCALAPPDATA%\ImageToSMILES\` 的备份/日志，不动 `venv/`、模型权重、`data/`、设置与开机自启。该根入口在 v1.3.2 已合并进 `图片转SMILES.bat`，不再随包发布。
+- v1.3.2 新增 `scripts/setup_guard.py`：安装向导和 `scripts\setup.bat` 在创建 venv 前检查本机是否已有安装；检测到时停止新建，改为打开/原地升级已有版本，避免在解压目录重复建一套约 3GB 的环境并把桌面快捷方式改指过去。检查只读扫描快捷方式、自启项和常见目录；只有用户显式 `scripts\setup.bat --allow-new`（或升级器为原地更新设置的环境变量）才放行。升级工具本身会在运行 `scripts\setup.bat` 时带上该放行标记，因此原地升级不受影响。
+- v1.3.2 收拢用户入口：根目录只保留 `图片转SMILES.bat` 与纯文本 `使用说明.txt`；旧根入口（`安装/升级/启动` bat、`start_app.bat`、`setup.bat`）在升级时删除并随备份保存，回滚会恢复。`.bat` 的图标由 Windows 固定，未通过发布未签名 exe 来改图标；应用图标用于桌面快捷方式、安装/升级向导和主窗口。程序本身仍只由 Python 启动，不新增常驻进程或服务。
 
 ## 遇到杀毒软件报毒怎么办
 
@@ -41,8 +42,8 @@
 
 1. **确认你是从官方仓库下载的**：`https://github.com/ICl3/image-to-smiles/releases`。核对 `SHA256SUMS.txt` 的哈希：
    `Get-FileHash .\image-to-smiles-v1.3.2.zip -Algorithm SHA256`
-2. 查看杀毒软件报的具体文件。v1.3.2 源码包里**没有 Windows `.exe`、`.dll`、`.vbs`**；主要为 `.py / .bat / .html / .js / .css / .md / .json` 等文本文件，另有 Ketcher 的 `.wasm`、`MolScribe` 自带的 4 个 Linux `.so` 与图片/图标。升级工具只增加 `升级图片转SMILES.bat` 和 `scripts/upgrade_app.py`；v1.3.2 再增加 `scripts/setup_guard.py`（安装防重复检查）。如果报的是 `scripts/copy_to_ppt.ps1`，这是“复制到 PPT”的 ChemDraw 自动化脚本；不用该功能可以设 `IOSM_PPT_COPY=0`，或从源码包删掉该脚本（不影响识别）。
-3. 如果报的是 `pythonw.exe` / `python.exe` / `chemdraw`，多半是 Python 或 ChemDraw 本身被启发式误报，而不是本项目的源码；可以先用 `启动图片转SMILES.bat --browser` 走浏览器模式对比。
+2. 查看杀毒软件报的具体文件。v1.3.2 源码包里**没有 Windows `.exe`、`.dll`、`.vbs`**；主要为 `.py / .bat / .html / .js / .css / .md / .txt / .json` 等文本文件，另有 Ketcher 的 `.wasm`、`MolScribe` 自带的 4 个 Linux `.so` 与图片/图标。根目录只有 `图片转SMILES.bat` 一个启动器（另附纯文本 `使用说明.txt`）；升级工具是 `scripts/upgrade_app.py` 和 `scripts/setup_guard.py`（安装防重复检查），旧根入口已收进 `scripts\` 或清理。如果报的是 `scripts/copy_to_ppt.ps1`，这是“复制到 PPT”的 ChemDraw 自动化脚本；不用该功能可以设 `IOSM_PPT_COPY=0`，或从源码包删掉该脚本（不影响识别）。
+3. 如果报的是 `pythonw.exe` / `python.exe` / `chemdraw`，多半是 Python 或 ChemDraw 本身被启发式误报，而不是本项目的源码；可以先用 `scripts\启动图片转SMILES.bat --browser` 走浏览器模式对比。
 4. 仍有疑虑时，把压缩包上传 VirusTotal 查一遍（注意：不要上传含个人数据的文件；公开源码包可以）。**未实际扫描过就不写“已通过杀毒检测”**——本机 Windows Defender 处于关闭状态，开发时无法代你做这项验证。
 
 如果你确认是误报，欢迎在 GitHub 提 Issue 附上：杀毒软件名称/版本、报毒文件、报毒名、压缩包 SHA256、截图。也可以直接向对应厂商提交误报样本（例如 Microsoft Defender 的“提交样本”页面）。作者没有代码签名证书，因此不会通过“签名”来消除所有误报；最可靠的办法是让安全厂商看到源码和固定哈希。

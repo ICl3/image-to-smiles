@@ -93,7 +93,7 @@ def _inspect_existing():
 class Installer(tk.Tk):
     def __init__(self):
         super().__init__()
-        self.title("图片转 SMILES · 安装向导")
+        self.title("图片转 SMILES · 安装与启动")
         self.configure(bg=BG)
         self.geometry("920x680")
         self.minsize(860, 620)
@@ -155,7 +155,7 @@ class Installer(tk.Tk):
         head_text.pack(side="left", fill="y")
         tk.Label(head_text, text="图片转 SMILES", bg=INK, fg="#FFFDF8",
                  font=(self.display_font, 23, "bold")).pack(anchor="w")
-        tk.Label(head_text, text="安装向导  ·  DECIMER + MolScribe + Ketcher",
+        tk.Label(head_text, text="安装 / 启动 / 修复  ·  DECIMER + MolScribe + Ketcher",
                  bg=INK, fg="#C9D6CC", font=(self.ui_font, 9)).pack(anchor="w", pady=(3, 0))
         right_meta = tk.Frame(header_inner, bg=INK)
         right_meta.pack(side="right", anchor="e", pady=(12, 0))
@@ -482,8 +482,9 @@ class Installer(tk.Tk):
         self._set_info("第一次使用？只需三步", [
             "创建一个独立的运行环境，不会改动系统里的 Python。",
             "安装 DECIMER 与 MolScribe 两个识别引擎，并下载模型。",
-            "自检通过后，可以在桌面生成应用快捷方式。",
-        ], "整个安装可以断点续传；已有且可用的组件会自动复用，不会重复下载。首次安装需要网络连接，耗时通常 10–30 分钟。")
+            "自检通过后，可以在桌面生成应用快捷方式（以后主要从快捷方式打开）。",
+        ], "整个安装可以断点续传；已有且可用的组件会自动复用，不会重复下载。首次安装需要网络连接，耗时通常 10–30 分钟。"
+           "装好后要更新、修复或再次打开向导，双击根目录的“图片转SMILES.bat”即可。")
         self.status_title.configure(text="准备安装图片转 SMILES")
         self.status_detail.configure(text="点击右侧按钮开始安装；安装期间可以查看日志。")
         self.primary_btn.configure(text="开始安装", state="normal", command=self._start_install)
@@ -507,6 +508,7 @@ class Installer(tk.Tk):
             "已检测到可用的 Python 环境，将直接复用。",
             f"识别引擎：{engines}。",
             f"桌面窗口：{web}。",
+            "以后更新：下载新版 zip → 解压 → 双击“图片转SMILES.bat”，在向导里点“升级已安装版本”。",
         ], hint)
         self.status_title.configure(text="图片转 SMILES 已就绪")
         self.status_detail.configure(text="识别、画板校对与导出功能已准备完成。")
@@ -554,8 +556,8 @@ class Installer(tk.Tk):
             rows.append(f"另外还检测到 {len(others) - 1} 套安装；默认处理当前使用/最新的这一套。")
         self._set_info(
             "检测到本机已安装，无需重复安装", rows,
-            "以后更新：下载新版 zip → 解压 → 双击“升级图片转SMILES.bat”。"
-            "如果确实要装第二套独立副本，请在命令行运行 setup.bat --allow-new。",
+            "以后更新：下载新版 zip → 解压 → 双击“图片转SMILES.bat”，在这里点升级。"
+            "如果确实要装第二套独立副本，请在命令行运行 scripts\\setup.bat --allow-new。",
         )
         self.status_title.configure(text="已有安装，不用再装一遍")
         if newer_src:
@@ -630,7 +632,7 @@ class Installer(tk.Tk):
         except Exception as exc:
             messagebox.showerror(
                 "无法打开更新工具",
-                f"{exc}\n也可以关闭本窗口，直接双击“升级图片转SMILES.bat”。",
+                f"{exc}\n请稍后重试，或重新双击“图片转SMILES.bat”进入升级。",
                 parent=self,
             )
             return
@@ -696,7 +698,7 @@ class Installer(tk.Tk):
         env["PYTHONIOENCODING"] = "utf-8"
         env["PYTHONUTF8"] = "1"
         env["PYTHONUNBUFFERED"] = "1"
-        cmd = ["cmd.exe", "/d", "/c", str(ROOT / "setup.bat"), "--no-pause"]
+        cmd = ["cmd.exe", "/d", "/c", str(ROOT / "scripts" / "setup.bat"), "--no-pause"]
         try:
             self.proc = subprocess.Popen(
                 cmd, cwd=str(ROOT), env=env, stdout=subprocess.PIPE,

@@ -2,7 +2,7 @@
 setlocal
 title Image-to-SMILES App Setup
 chcp 65001 >nul
-cd /d "%~dp0"
+cd /d "%~dp0.."
 set "MOS_READY=0"
 if /i "%~1"=="--allow-new" set "IOSM_SETUP_ALLOW_NEW=1"
 if /i "%~2"=="--allow-new" set "IOSM_SETUP_ALLOW_NEW=1"
@@ -49,7 +49,7 @@ echo   Please install Python 3.12 (64-bit):
 echo     1. Open:  https://www.python.org/downloads/release/python-31210/
 echo     2. Download "Windows installer (64-bit)"
 echo     3. IMPORTANT: on the first install screen, tick "Add python.exe to PATH"
-echo     4. After install finishes, run setup.bat again.
+echo     4. After install finishes, run scripts\setup.bat again.
 echo        (You do NOT need to uninstall Python 3.14 - they coexist.)
 echo.
 set /p OPENPAGE=Open the download page now? [Y/N]:
@@ -113,7 +113,7 @@ if not errorlevel 1 goto :venv_rebuild_ok
 echo.
 echo [ERROR] Could not delete the "venv" folder.
 echo   A program may be using it. Close all other windows, delete the
-echo   "venv" folder manually, then rerun setup.bat.
+echo   "venv" folder manually, then rerun scripts\setup.bat.
 %PAUSE_CMD%
 exit /b 1
 
@@ -133,7 +133,7 @@ echo [OK] venv already exists and works - reusing it.
 set "PIP=venv\Scripts\python.exe -m pip"
 %PIP% --version >nul 2>nul
 if not errorlevel 1 goto :pip_ok
-echo [ERROR] venv\Scripts\python.exe is broken. Delete "venv" and rerun.
+echo [ERROR] venv\Scripts\python.exe is broken. Delete "venv" and rerun scripts\setup.bat.
 %PAUSE_CMD%
 exit /b 1
 
@@ -226,7 +226,7 @@ venv\Scripts\python.exe scripts\check_env.py --full
 if not errorlevel 1 goto :verify_ok
 echo.
 echo [ERROR] Verification failed - see the messages above.
-echo   Check your network, then rerun setup.bat.
+echo   Check your network, then rerun scripts\setup.bat.
 %PAUSE_CMD%
 exit /b 1
 
@@ -236,7 +236,7 @@ echo ============================================================
 echo   Setup finished!  (environment verified OK)
 if "%MOS_READY%"=="1" echo   Recognition engines: DECIMER + MolScribe
 if not "%MOS_READY%"=="1" echo   Recognition engines: DECIMER only
-echo   Launch with the desktop shortcut or the launcher .bat file.
+echo   Launch from the desktop shortcut (recommended) or the one launcher bat.
 echo   Tip: run scripts\make_shortcut.py to add a desktop shortcut.
 echo ============================================================
 echo.
@@ -249,12 +249,13 @@ echo [ERROR] Another Image-to-SMILES installation was found on this PC.
 echo   Setup stopped to avoid creating a second venv + model copy and
 echo   overwriting the desktop shortcut of the existing install.
 echo.
-echo   Close this window, then:
-echo     - run the dedicated upgrade bat to upgrade in place, or
-echo     - run the install wizard and choose the existing copy.
+echo   Close this window, then double-click the single launcher bat at the
+echo   package root (the only .bat file in that folder) and choose:
+echo     - "Open installed version", or
+echo     - "Upgrade installed version".
 echo.
 echo   For a deliberate second independent copy, run:
-echo       setup.bat --allow-new
+echo       scripts\setup.bat --allow-new
 echo.
 %PAUSE_CMD%
 exit /b 3

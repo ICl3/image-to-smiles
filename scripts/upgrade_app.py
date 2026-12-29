@@ -2,10 +2,14 @@
 # -*- coding: utf-8 -*-
 """One-click in-place updater for Image-to-SMILES.
 
-Typical use (what the ``升级图片转SMILES.bat`` launcher does):
+Typical use: the user extracts the new release zip to any temporary folder and
+double-clicks the single root launcher ``图片转SMILES.bat``.  The installer
+wizard detects the existing installation and offers "升级已安装版本", which
+starts this updater (``setup_gui.py`` launches it; power users can also run
+``python scripts/upgrade_app.py`` directly).
 
 1. Extract the new release zip to any temporary folder.
-2. Double-click ``升级图片转SMILES.bat``.
+2. Double-click ``图片转SMILES.bat`` and choose "升级已安装版本".
 3. The updater finds the existing installation (desktop shortcut, auto-start
    entry or a nearby folder), lets the user confirm it, then:
    - stops nothing itself; it asks the user to exit the old app if it is running;
@@ -14,14 +18,11 @@ Typical use (what the ``升级图片转SMILES.bat`` launcher does):
    - copies the new program files over the old install, **keeping** ``venv/``,
      ``molscribe_trial/`` (sources / venv / weights), ``data/``, ``test_images/``
      and any local-only files such as ``远程使用.bat``;
-   - runs the old install's ``setup.bat --no-pause`` so the existing virtual
+   - removes the obsolete root launchers left by v1.3.1 and older (backed up,
+     so rollback restores them);
+   - runs the updated ``scripts/setup.bat --no-pause`` so the existing virtual
      environment is reused and only missing dependencies are installed;
    - refreshes the desktop shortcut, then optionally starts the new version.
-
-The second entry point is the installer: when a release is extracted to a new
-folder and ``安装图片转SMILES.bat`` is started on a machine that already has an
-installation, the installer offers to open this updater instead of building a
-second ~2GB venv.
 
 Command line (for testing / power users)::
 
@@ -79,6 +80,16 @@ ROOT_EXCLUDE_FILES = {
     ".env", "Thumbs.db", ".DS_Store",
 }
 ROOT_EXCLUDE_SUFFIX = (".zip", ".log", ".tmp", ".pyc", ".token", ".lnk", ".pth", ".pt", ".ckpt")
+# Root launchers published by v1.3.1 and older.  v1.3.2 ships one single
+# user-facing launcher (图片转SMILES.bat); the old root bats are removed while
+# updating so an upgraded install does not keep a confusing pile of them.
+OBSOLETE_ROOT_FILES = (
+    "安装图片转SMILES.bat",
+    "启动图片转SMILES.bat",
+    "升级图片转SMILES.bat",
+    "start_app.bat",
+    "setup.bat",
+)
 BACKUP_SKIP_DIRS = {"venv", ".venv", ".git", "node_modules", "__pycache__", "ocsr_trial",
                     "molscribe_trial", "backup"}
 TEST_SKIP_DIRS = {"real", "real_v2", "real_v3", "vision_calib", "__pycache__"}
@@ -737,7 +748,12 @@ def copy_source_plan(source_root):
                 plan = [(src, rel) for (src, rel) in plan
                         if not (rel.parts[:2] == ("scripts",) and rel.name.startswith("_test_"))]
             elif name in ("docs", "licenses", "deploy"):
-                plan.extend(_walk_copy_tree(item, Path(name)))
+                # deploy/remote holds local-only SSH helpers (远程使用.bat, tunnel.vbs);
+                # never ship them, even when the local source tree is used as input.
+                plan.extend(_walk_copy_tree(
+                    item, Path(name),
+                    skip_dirs=("remote",) if name == "deploy" else (),
+                ))
             elif name == "test_images":
                 plan.extend(_walk_copy_tree(item, Path("test_images"), test_mode=True))
             elif name == "molscribe_trial":
@@ -772,6 +788,17 @@ def copy_source(source_root, target, log=None):
             raise UpgradeError("复制 %s 失败：%s" % (rel, exc), stage="copy")
         if i % 150 == 0:
             log("  已覆盖 %d / %d …" % (i, len(plan)))
+    removed = []
+    for name in OBSOLETE_ROOT_FILES:
+        old = target / name
+        if old.is_file():
+            try:
+                old.unlink()
+                removed.append(name)
+            except OSError as exc:
+                log("  提示：旧入口 %s 未能删除（%s）；可稍后手动删除。" % (name, exc))
+    if removed:
+        log("已清理旧版根目录入口：%s（备份中保留，可回滚）。" % "、".join(removed))
     version = read_version(target)
     if version != NEW_VERSION:
         raise UpgradeError(
@@ -786,9 +813,12 @@ def copy_source(source_root, target, log=None):
 def run_setup(target, log=None):
     log = log or (lambda s: None)
     target = Path(target)
-    setup = target / "setup.bat"
+    setup = target / "scripts" / "setup.bat"
     if not setup.is_file():
-        raise UpgradeError("旧版目录缺少 setup.bat，无法复用安装流程。", stage="setup")
+        # Old layouts kept setup.bat in the root; prefer the v1.3.2 location.
+        setup = target / "setup.bat"
+    if not setup.is_file():
+        raise UpgradeError("目录中缺少 scripts\\setup.bat，无法复用安装流程。", stage="setup")
     env = os.environ.copy()
     env["PYTHONIOENCODING"] = "utf-8"
     env["PYTHONUTF8"] = "1"
@@ -799,7 +829,7 @@ def run_setup(target, log=None):
     env["IOSM_SETUP_ALLOW_NEW"] = "1"
     # Signal to setup_gui (not used here) that this is an automated run.
     cmd = ["cmd.exe", "/d", "/c", str(setup), "--no-pause"]
-    log("正在复用旧版虚拟环境并补齐新依赖 / 校验安装（setup.bat --no-pause）…")
+    log("正在复用旧版虚拟环境并补齐新依赖 / 校验安装（scripts\\setup.bat --no-pause）…")
     try:
         proc = subprocess.Popen(
             cmd, cwd=str(target), env=env,
@@ -808,7 +838,7 @@ def run_setup(target, log=None):
             creationflags=NO_WINDOW,
         )
     except Exception as exc:
-        raise UpgradeError("无法启动 setup.bat：%s" % exc, stage="setup")
+        raise UpgradeError("无法启动 scripts\\setup.bat：%s" % exc, stage="setup")
     try:
         assert proc.stdout is not None
         for line in proc.stdout:
@@ -890,7 +920,7 @@ def update_install(target, *, log=None, update_shortcut_flag=True):
     if _norm(target) == _norm(source):
         raise UpgradeError(
             "当前文件夹就是要更新的安装目录。请下载新版并解压到另一个临时文件夹，"
-            "再双击 升级图片转SMILES.bat。", stage="check")
+            "再双击解压包里的“图片转SMILES.bat”，在向导里点“升级已安装版本”。", stage="check")
     old_version = read_version(target)
     running = running_processes_for(target)
     if running:
@@ -928,7 +958,7 @@ def update_install(target, *, log=None, update_shortcut_flag=True):
             backup_zip=backup_zip, stage="setup")
     if rc != 0:
         raise UpgradeError(
-            "依赖安装/环境校验失败（setup.bat 返回码 %d）。旧版程序文件已备份，可用“恢复备份”回滚。" % rc,
+            "依赖安装/环境校验失败（scripts\\setup.bat 返回码 %d）。旧版程序文件已备份，可用“恢复备份”回滚。" % rc,
             backup_zip=backup_zip, stage="setup")
     warnings = []
     shortcut_ok = True
@@ -1162,7 +1192,7 @@ class UpgradeWindow:
                      font=(self.display_font, 17, "bold")).pack(anchor="w")
             tk.Label(
                 inner,
-                text="第一次安装？请关闭本窗口，双击“安装图片转SMILES.bat”。\n"
+                text="第一次安装？请关闭本窗口，双击解压包根目录的“图片转SMILES.bat”。\n"
                      "如果旧版装在很特别的位置，可以点下面的按钮手动选择旧版程序文件夹（里面应有 scripts、venv）。",
                 bg=GUI_CARD, fg=GUI_MUTED, font=(self.ui_font, 10),
                 justify="left", wraplength=740).pack(anchor="w", pady=(10, 0))
@@ -1305,7 +1335,7 @@ class UpgradeWindow:
         if not _is_install(path):
             messagebox.showwarning(
                 "不是安装目录",
-                "这个文件夹里没有找到 scripts\\app.py 和 venv / setup.bat。\n"
+                "这个文件夹里没有找到 scripts\\app.py 和 venv。\n"
                 "请选择旧版程序的根目录（例如 …\\图片转smails码 或 …\\image-to-smiles-main）。",
                 parent=self.root)
             return
@@ -1463,7 +1493,7 @@ class UpgradeWindow:
         tk.Label(
             note,
             text="提示：你刚才解压的这个“新版安装包”文件夹只是安装包，现在可以放心删除。\n"
-                 "以后更新也一样：下载新版 → 解压 → 双击 升级图片转SMILES.bat，不用手动复制文件。",
+                 "以后更新也一样：下载新版 → 解压 → 双击“图片转SMILES.bat” → 在向导里点升级，不用手动复制文件。",
             bg="#F3EDDF", fg=GUI_INK_2, font=(self.ui_font, 9),
             justify="left", wraplength=740).pack(anchor="w", padx=14, pady=10)
 
@@ -1522,7 +1552,7 @@ class UpgradeWindow:
                 messagebox.showinfo("已启动", "新版已启动；窗口可能需要几秒钟出现。", parent=self.root)
         except Exception as exc:
             if not silent:
-                messagebox.showerror("启动失败", "自动启动失败：%s\n请双击桌面快捷方式或 启动图片转SMILES.bat。" % exc,
+                messagebox.showerror("启动失败", "自动启动失败：%s\n请双击桌面快捷方式，或 scripts\\启动图片转SMILES.bat。" % exc,
                                      parent=self.root)
 
     def _open_target(self):

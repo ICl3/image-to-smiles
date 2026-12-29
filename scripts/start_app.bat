@@ -2,7 +2,7 @@
 setlocal
 title Image-to-SMILES App
 chcp 65001 >nul
-cd /d "%~dp0"
+cd /d "%~dp0.."
 
 echo ============================================================
 echo   Image-to-SMILES App - Desktop Launcher
@@ -11,7 +11,7 @@ echo.
 
 if exist "venv\Scripts\python.exe" goto :venv_ok
 echo [ERROR] No virtual environment found.
-echo   Please run setup.bat first to create venv and install dependencies.
+echo   Please run the launcher bat at the package root, or scripts\setup.bat first.
 echo.
 pause
 exit /b 1
@@ -22,7 +22,7 @@ venv\Scripts\python.exe scripts\check_env.py --quick
 if not errorlevel 1 goto :check_ok
 echo.
 echo [ERROR] Environment check failed - see the messages above.
-echo   Usually just running setup.bat again will fix it.
+echo   Usually just running scripts\setup.bat again will fix it.
 echo.
 pause
 exit /b 1

@@ -2,8 +2,9 @@
 # -*- coding: utf-8 -*-
 """Refuse to build a second full installation from a freshly extracted zip.
 
-The installer entry points (``安装图片转SMILES.bat`` -> setup_gui.py and
-``setup.bat`` directly) call this guard before creating a new ``venv``.  If
+The installer entry points (the single root launcher ``图片转SMILES.bat`` ->
+setup_gui.py, and ``scripts/setup.bat`` directly) call this guard before
+creating a new ``venv``.  If
 another installation already exists and the current folder is not the active
 one, installation is stopped and the user is pointed at the existing install
 or the in-place updater instead of silently downloading/building another
@@ -121,14 +122,14 @@ def _print_block_message(info):
     print("")
     print("  请关闭本窗口，然后任选一种：")
     if newer_src:
-        print("    1) 双击“升级图片转SMILES.bat”，选中上面的旧版，点“一键更新”；")
-        print("    2) 双击“安装图片转SMILES.bat”，在向导里点“升级已安装版本”。")
+        print("    1) 双击解压包里的“图片转SMILES.bat”，在向导里点“升级已安装版本”；")
+        print("    2) 只想先用旧版：在同一向导里点“打开已安装版本”。")
     else:
-        print("    1) 双击“安装图片转SMILES.bat”，在向导里点“打开已安装版本”；")
-        print("    2) 要覆盖修复：向导里点“覆盖/修复已安装版本”，或双击“升级图片转SMILES.bat”。")
+        print("    1) 双击解压包里的“图片转SMILES.bat”，在向导里点“打开已安装版本”；")
+        print("    2) 要覆盖修复：在同一向导里点“覆盖/修复已安装版本”。")
     print("")
     print("  确实要保留两套独立安装（例如专门做测试）时，请打开命令行运行：")
-    print("      setup.bat --allow-new")
+    print("      scripts\\setup.bat --allow-new")
     print("")
 
 
