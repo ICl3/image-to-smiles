@@ -1,233 +1,320 @@
-# 图片转 SMILES（Image to SMILES）
+# 图片转 SMILES — 键线式识别与校对小工具
 
-把**单个分子的键线式截图**识别成 SMILES，在画板里对照原图校对、微调，再导出成可继续使用的结构文件。
+把标准绘图软件（ChemDraw / KingDraw / Marvinsketch 等）画出的**单个分子键线式截图**，
+自动识别成 SMILES，并在网页画板中显示对应结构，供人工对照校对、微调后导出。
 
-> 设计原则：**机器出草案，人来校对**。识别结果不是最终答案，导出前请逐键核对。
+工作流程（也是这个工具的设计理念）：**机器出草案 → 人来校对**。
 
-当前版本：v1.2.0 · [更新记录](CHANGELOG.md)
-
-![工作台截图](docs/workbench.png)
-
-<details>
-<summary>首页界面预览</summary>
-
-![首页截图](docs/home.png)
-
-</details>
-
-<details>
-<summary>桌面安装向导预览</summary>
-
-![安装向导截图](docs/installer.png)
-
-</details>
-
-## 这是一个动态应用，不是纯静态网站
-
-- 界面本身是 HTML/CSS/JS，但识别、RDKit 结构处理和分子画板引擎依赖本机 **Python + Flask** 服务。
-- **GitHub Pages 只能放静态页面，不能部署完整应用**；下载后在本地运行，或者部署到能跑 Python / Docker 的机器上。
-- Windows 上是安装向导 + 独立桌面窗口；没有安装 WebView2 或原生窗口失败时，会自动回退到浏览器。
-
-## 功能
-
-- **双识别引擎**：默认安装 [DECIMER](https://github.com/Kohulan/DECIMER-Image_Transformer) 2.8 与 [MolScribe](https://github.com/thomas0809/MolScribe)。可在「标准（双模型）」「快速（MolScribe）」「兼容（DECIMER）」三种模式之间切换；两个模型结果有分歧时会明确提示，不假装确定。
-- **多预处理变体**：DECIMER 对多张变体图并行识别，用一致性辅助判断是否可信。
-- **图内文字标签 OCR**：识别 `Ph`、`OMe`、`TBS` 等标签，并提醒“图上有、结果里没有”的情况。
-- **可编辑画板**：[Ketcher](https://github.com/epam/ketcher)，离线内置，支持修改键、原子、环、电荷、立体键和撤销/重做。
-- **导出**：SMILES、`.mol`（V2000）、`.cdxml`（ChemDraw 原生格式）、SVG、PNG。
-- **复制到 PPT**：Windows 本机装有 ChemDraw 时，一键写入可编辑的 ChemDraw 对象，到 PowerPoint 直接粘贴；其他环境自动降级为 PNG。
-- **PNG 可按期刊尺寸输出**：单栏 82.6 mm / 双栏 177.8 mm，300 或 600 dpi，并把物理尺寸写进图片元数据。
-- **分子性质**：分子式、分子量、精确质量、logP、TPSA、氢键给受体、可旋转键、QED、InChIKey 等（内置 RDKit 计算）。
-- **安装会复用已有环境**：检测到可用的 Python / PyTorch / 模型权重时会直接复用，不重复下载或重装。
-- **桌面应用体验**：图形安装向导、独立原生窗口、桌面快捷方式、无控制台启动。
-- 数据不出本机：识别和导出都在本地完成。界面为中文。
-
-## 快速开始（Windows 10/11，64 位）
-
-需要 64 位 Python **3.10–3.13**（推荐 3.12）。TensorFlow 目前没有 Python 3.14 的 Windows 安装包；如果电脑上只有 Python 3.14，安装向导会给出安装 3.12 的链接，3.14 可以保留共存。
-
-1. 下载并解压发行包（或者 `git clone` 本仓库），放到一个可写的文件夹。
-2. 双击 **`安装图片转SMILES.bat`** 打开图形安装向导：
-   - 自动查找兼容的 Python、已有的 `venv`、已有的 PyTorch 环境与模型权重；
-   - 安装 DECIMER + MolScribe 两个引擎并下载权重（DECIMER 约 1 GB，MolScribe 约 1.08 GB，支持断点续传）；
-   - 没有可用 PyTorch 时安装 CPU 版；检测到已装好的 CUDA 版 PyTorch 会直接复用，也可以用
-     `venv\Scripts\python.exe scripts\install_molscribe.py --cuda` 专门安装 CUDA 版；
-   - 首次安装约 10–30 分钟，取决于网速。之后再次运行会跳过已完成的步骤；
-   - 安装完成后可在向导中直接「启动应用」或「创建桌面快捷方式」。
-   - 命令行版本：`setup.bat`（支持 `setup.bat --no-pause`）。
-3. 之后每次使用：
-   - 双击桌面快捷方式「图片转 SMILES」，或运行 **`启动图片转SMILES.bat`**；
-   - 会打开一个独立的桌面窗口（Windows 使用系统自带的 WebView2）；
-   - 如果原生窗口不可用，会自动改用默认浏览器；
-   - `start_app.bat` 保留为控制台诊断入口，会显示环境检查与日志信息；
-   - 强制使用浏览器：`venv\Scripts\python.exe scripts\desktop.py --browser`。
-
-> 「复制到 PPT」和「用 ChemDraw 打开」需要本机安装 ChemDraw（Windows）；不装也能使用识别、画板、其他导出格式和性质计算。  
-> 首次安装需要联网；之后识别和导出不需要联网（Ketcher 也是离线资源）。  
-> **不要**把另一台电脑上的 `venv`、`molscribe_trial\venv` 直接拷贝过来；换电脑请重新运行安装向导，脚本会复用权重并重建需要的环境。
-
-## 手动安装（macOS / Linux / 高级用户）
-
-Windows 以外目前没有一键图形安装器，但核心代码和识别流程可以手动运行。需要 64 位 Python 3.10–3.13（推荐 3.12）：
-
-```bash
-python3.12 -m venv venv
-source venv/bin/activate        # Windows 是 venv\Scripts\activate
-pip install -r requirements.txt
-python scripts/download_models.py          # DECIMER 权重
-python scripts/install_molscribe.py         # 第二引擎；优先复用已有 PyTorch
-python scripts/download_molscribe.py        # MolScribe 权重
-python scripts/check_env.py --full
-python scripts/desktop.py                   # 需要 pywebview；失败可运行 scripts/app.py
+```
+粘贴截图 → 自动识别 SMILES → 左原图 / 右结构 并排对照
+        → 在画板中微调 → 一键导出
 ```
 
-说明：
+当前版本：v1.3.0 · [更新记录](CHANGELOG.md) · [安全说明](SECURITY.md)
 
-- `setup.bat`、`安装图片转SMILES.bat` 和桌面快捷方式脚本以 Windows 为主；macOS/Linux 下请使用上面的手动步骤。
-- `scripts/desktop.py` 会尝试原生 WebView；缺少 WebView 依赖或无法创建窗口时会回退浏览器。
-- 开发主要在 Windows 上验证；macOS/Linux 的问题欢迎提交 issue 并附上系统、Python 版本和报错信息。
-- 也可以直接运行 `python scripts/app.py`，以网页方式使用。
+## 安装（只需一次）
 
-## 双引擎与识别模式
-
-安装向导完成后，默认同时具备 DECIMER 与 MolScribe。如果第二引擎暂时不可用：
-
-- `/api/status` 会显示 `molscribe: "off"` 或 `"failed"`，界面自动禁用快速模式，并回到 DECIMER 单模型；
-- 界面会明确显示“单模型识别 / 第二引擎未启用”，不会伪装成双模型；
-- 在安装向导里点「重新运行安装/修复」，或手动运行
-  `venv\Scripts\python.exe scripts\install_molscribe.py` 即可修复；
-- 相关环境变量见 `scripts/app.py`：`IOSM_MOS`、`IOSM_MOLSCRIBE_HOME`、`IOSM_MOLSCRIBE_PY`、`IOSM_MOLSCRIBE_CKPT`、`IOSM_MOS_TIMEOUT`。
-
-三种模式：
-
-| 模式 | 行为 |
-|---|---|
-| 标准（双模型） | DECIMER + MolScribe 并发识别；一致会标记，不一致给出提示，需人工核对 |
-| 快速（MolScribe） | 只跑 MolScribe，不加载 TensorFlow，适合先出草稿；没有交叉复核 |
-| 兼容（DECIMER） | 只用 DECIMER，第二引擎不可用或想省资源时使用 |
-
-CPU 和 NVIDIA GPU 都可以运行 MolScribe；`/api/status` 中的 `molscribe_device` 会显示实际设备（`cpu` / `cuda`）。
+1. 双击 `安装图片转SMILES.bat`，打开图形安装向导
+   - 自动检测已有的 Python 环境：有兼容环境就直接复用，不重复安装
+   - 自动安装 DECIMER 与 MolScribe 两个识别引擎、下载模型权重；已有且可用的
+     环境、依赖、权重会自动跳过
+   - 需要 64 位 Python **3.10–3.13**（识别引擎的 TensorFlow 不支持 3.14，
+     脚本会自动检测并引导安装 Python 3.12，与现有 Python 共存互不影响）
+   - TensorFlow 约 500 MB 下载 / 装完约 2 GB，MolScribe 权重约 1.08 GB，
+     整体 10–30 分钟，取决于网速；首次安装需要联网
+   - 安装完成后可在向导中直接「启动应用」或「创建桌面快捷方式」
+   - 也可以直接运行 `setup.bat`（命令行版本，支持 `setup.bat --no-pause`）
+2. 之后每次使用：双击桌面快捷方式「图片转 SMILES」，或运行 `启动图片转SMILES.bat`
+   - 会打开独立的桌面窗口（Windows 10/11 使用系统自带的 WebView2）；
+     如果原生窗口不可用，会自动改用默认浏览器
+   - **关闭窗口默认只隐藏到系统托盘，不退出**；要彻底退出请用托盘菜单「退出」
+   - 按 **Alt+Shift+S** 可随时框选屏幕截图并识别（可在设置里换键或关闭）
+   - 「设置」里可打开**开机自启**、**最小化到托盘**、**截图识别快捷键**和「立即截图识别」
+   - 启动后引擎在后台预热（页面右上角徽章从黄变绿），变绿即可识别
+   - `start_app.bat` 仍保留：它会打开命令行窗口并显示检查/日志信息，便于排查问题
+   - 手动强制浏览器方式：`venv\Scripts\python.exe scripts\desktop.py --browser`
+   - 隐藏启动（只进托盘，等同开机自启的效果）：`venv\Scripts\python.exe scripts\desktop.py --minimized`
+   - 桌面版与云端共用 Flask 后端；云端没有安装 MolScribe 时前端会自动禁用快速模式并改用 DECIMER
 
 ## 使用方法
 
-1. 打开后先看到**说明首页**，点「开始识别」或「打开工作台」进入识别页；页面左上角可随时回「使用说明」。
-2. 截图一个结构式（Win + Shift + S），在工作台按 `Ctrl + V` 粘贴，或者把图片拖进原图区、点击选择文件。粘贴后自动识别；引擎还在预热时贴也没关系，变绿后会自动开始。
-3. 在右侧 Ketcher 画板核对结构：
-   - 结构不对：直接在画板里改，或修改下方 SMILES；
-   - 有图内标签提示：对照标签位置检查缩写基团；
-   - 确认无误后点「核对无误，继续导出」，导出区才出现；
-   - 确认后再次修改结构，导出区会重新锁上，要求重新确认。
-4. 导出需要的格式。直接手输 SMILES 时不经过图片识别，可直接导出。
+1. 打开后先看到**说明首页**，点「开始识别」或「打开工作台」进入识别页；识别页左上角可随时回「使用说明」。
+2. 截图一个结构式（Win + Shift + S），在识别页里直接 **Ctrl + V**（也可以拖入或点击原图区选择文件）。
+   - 贴上即自动开始识别。引擎还在预热时贴也没关系，**变绿后会自动开始识别**
+   - 想换图就再贴一张，或点原图上的「点击更换图片」；旧图的结果会立刻清空，避免把旧结果当成新结果
+3. 等 1–3 秒。识别页右上角有**识别模式**下拉框（会记住选择）：
+   - **标准（双模型）**：DECIMER + MolScribe 并发跑。两个模型结果一致会标「双模型一致」；
+     不一致会明确提示，并给一个「换成这个结果」按钮（点了才换，不会偷偷改）
+   - **快速（MolScribe）**：只跑 MolScribe，CPU 上通常约 2–8 秒，检测到可用 NVIDIA GPU 时更快；
+     适合先出草稿，但没有交叉复核，缩写/退化图更容易错
+   - **兼容（DECIMER）**：只用原来的 DECIMER（省电/第二引擎暂时不可用时使用）
+   - 第二引擎首次启动会在后台预热约 10–30 秒（模型加载，CPU/GPU 都可用），期间自动走 DECIMER；
+     `/api/status` 里能看到 `molscribe` 状态和 `molscribe_device`。服务器上没有第二引擎时，
+     快速模式会自动禁用并显示「第二引擎未启用」
+4. 等 2–5 秒。后端会同时跑多个预处理版本并对比结果：
+   - 两个版本结果一致 → 立即返回（约 2 秒）
+   - 有分歧 → 等全部版本跑完再择优（约 3–5 秒），并提示你「多版本有分歧，请逐键核对」
+5. 核对：左边是原图，右边是识别结果，**并排看**。
+   - 结果下面会显示「图里读到的文字标签」（如 `Ph`、`OMe`）——它会自动和识别结果比对：
+     图上明明有 `OMe` 而结果里没有、或者图上有 `TBS` 但结果里只剩 `Si(CH3)2`，都会明确提示你去核对
+   - **核对完必须点「✓ 核对无误，继续导出」，导出区才会出现**（复制 Molfile / 复制到 PPT / 下载 .mol / CDXML / SVG / PNG）：
+     - 结构对 → 直接点确认；
+     - 结构不对 → 直接在右边画板里改（或改下方 SMILES 框），改完再点确认；
+     - 确认后又改了结构，导出区会自动锁上并提示重新确认，防止导出的和确认的不是同一个；
+     - 点确认时会把「原图 + 模型原始输出 + 你最终的结构」写进本机 `data/collected/`，
+       没改过记为正确样本、改过记为「修正样本」（含正确答案），用来以后改进模型
+   - 直接手动输入 SMILES 时没有确认条，可直接导出
+   - 原图看不清标签时点「放大细看」，支持滚轮缩放查看细节
+   - 右侧就是**可编辑画板**（Ketcher，跟 ChemDraw 一个路子）：识别出的结构直接画在画板上，
+     改画板或改下方 SMILES 框会双向实时同步。画板自带元素周期表、原子编辑、电荷、立体键、
+     撤销/重做、缩放。原图下方有「清空」；「还原识别结果」和分子性质计算收在底部「更多工具」里
+6. 导出：复制 SMILES / 复制 Molfile / 下载 `.mol`（ChemDraw 直接 File→Open 打开）/ CDXML / SVG / PNG
+   - **`.cdxml` 是 ChemDraw 的原生格式**，双击就能在 ChemDraw 里继续编辑（比 `.mol` 更原
+     生：`.mol` 只带原子和键，CDXML 带完整的文档结构）。生成在本地做，不要求装了 ChemDraw
+   - 「**用 ChemDraw 打开**」直接把当前结构写进临时 `.cdxml` 并拉起本机 ChemDraw 编辑
+   - 「**复制到 PPT**」：在 Windows 本机通过本机地址（`127.0.0.1`）打开页面且本机装了 ChemDraw 时，点一下会把当前结构以**可编辑的 ChemDraw 对象**写进系统剪贴板，打开 PowerPoint 直接 `Ctrl+V` 粘贴即可（双击对象可回到 ChemDraw 编辑）。首次需要启动 ChemDraw，通常要等 10–30 秒。云端页面、没有 ChemDraw 或其他系统会自动改用图片方式：能写剪贴板就复制一张高清 PNG，否则下载一张 PNG 供插入
+   - **PNG 可以按物理尺寸出图**：下拉框选「单栏 82.6mm」或「双栏 177.8mm」+ 300/600 dpi，
+     像素按 mm×dpi 算准（82.6mm@300dpi = 976 px），并把 dpi 写进图片元数据。
+     这样插进 Word/PPT 是按 8.26 cm 显示，而不是被当成 96dpi 撑成整页宽；
+     投稿要求 600 dpi 时也能直接交。
 
-### 导出格式
+## 桌面功能：托盘、快捷键、开机自启
 
-| 格式 | 用途 |
+从 v1.3.0 起，默认启动方式（桌面快捷方式 / `启动图片转SMILES.bat`）是一个完整的桌面应用，
+不再只是一个浏览器页面：
+
+- **系统托盘**：关闭主窗口时默认隐藏到托盘（右上角托盘区），程序继续待命；托盘菜单有
+  「打开主界面 / 设置… / 截图识别 / 开机自启 / 退出」，左键单击托盘图标也可唤回窗口。
+  退出请用托盘菜单「退出」；若托盘组件不可用，关闭窗口会直接退出，不会留下后台进程。
+- **全局快捷键截图识别**：默认 **Alt+Shift+S**。在任意窗口按下后屏幕变暗，拖拽框选一个
+  结构式区域，松开鼠标即自动识别并唤回主窗口载入结果；`Esc` 或鼠标右键取消。框选支持
+  多显示器和高 DPI 缩放。快捷键可在「设置」里改为 `Ctrl+Alt+S` / `Ctrl+Shift+S` /
+  `Ctrl+Alt+A` 或关闭；若新组合键被其他程序占用，会保留旧快捷键并提示，不会让你“按了没反应”。
+  `Alt+Shift+S` 是 v1.3.0 的默认值，因为 `Ctrl+Alt+S` 常被输入法/截图/显卡工具占用。
+- **开机自启**：默认关闭。在「设置」或托盘菜单里打开后，写入当前用户
+  `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`，登录 Windows 后自动以
+  `--minimized` 启动到托盘（不弹主窗口），不写计划任务/系统服务/隐藏 VBS。
+  安装路径移动后请重新开关一次开机自启；不想用了在设置或托盘里关掉即可。
+- **设置弹窗**：首页与工作台右上角的齿轮按钮。可开关「最小化到托盘」与「开机自启」、
+  切换截图快捷键、点「立即截图识别」，并显示当前是桌面模式还是浏览器/远程模式、
+  托盘与截图组件是否就绪。设置保存在 `%LOCALAPPDATA%\ImageToSMILES\settings.json`。
+- **单实例**：重复双击图标不会开第二个窗口，只会把已有窗口唤到前台；若已有实例藏在
+  托盘，也会被唤醒。`--minimized` 可手动以隐藏方式启动。
+- **浏览器回退**：WebView2/pywebview 不可用、或手动 `--browser` 时，自动回退浏览器；
+  托盘、全局快捷键、开机自启、截图按钮在浏览器模式下不可用，界面会明确说明原因，
+  `Ctrl+V` 粘贴截图仍然正常。
+
+> 托盘图标/菜单项是原生系统组件，本项目的自动化验收覆盖了窗口隐藏/唤醒、热键注入、
+> 拖拽截图、注册表自启写读删和设置接口，但**真实鼠标点击托盘菜单**与**托盘图标视觉**
+> 仍需人工确认（托盘菜单动作与「设置」弹窗已通过同等函数路径单测）。
+
+## 三种用法
+
+| | 怎么开 | 速度 | 说明 |
+|---|---|---|---|
+| **公网（推荐分享给别人）** | 直接打开 `http://106.14.167.19:38019/chem/` | 8–14 秒/张 | **不需要口令**，手机/任何电脑都行。首次访问要下 21MB 画板资源（约 30 秒，页面会显示「画板加载中…」），之后走缓存 |
+| **本机（日常首选）** | 双击桌面快捷方式 / `启动图片转SMILES.bat` | **2–8 秒/张**（检测到 GPU 时更快） | 本机运算、不上传；默认打开原生桌面窗口，不依赖网络 |
+| **本机 → 云服务器（隧道）** | 双击 `远程使用.bat`（**仅作者本机文件，公开包不含**） | 8 秒/张 | 走 SSH 隧道到 `127.0.0.1:8500`，公网端口出问题时的备用通道 |
+
+公网入口有保护：**每 IP 40 张 / 10 分钟**，且同时只算一张（排队超过 45 秒会回「服务器正忙」）。
+这是给 2 核机器留的活路，正常用完全够。细节见 [deploy/README.md](deploy/README.md)。
+
+> `https://icl3.space:8443/chem/` 从国内这条网络打不开（TLS 握手被中间设备重置，
+> 连原来的游戏站也一样），所以走明文端口 38019。
+
+## 安全与杀毒软件误报
+
+完整说明、系统操作清单和误报排查见 **[SECURITY.md](SECURITY.md)**。要点：
+
+- **默认只监听本机回环** `127.0.0.1:5000-5009`，截图与识别结果不上传。
+- **本地写操作有令牌**：页面里注入每进程随机 token，`/api/confirm`、导出、设置、
+  `/api/desktop/*` 等写接口要带 `X-IOSM-Token`，并校验 `Host` 与 `Origin`；防别的网页
+  跨站调用、DNS rebinding 和点击劫持（安全响应头含 `X-Frame-Options: DENY`、
+  `frame-ancestors 'none'`、`nosniff`、`no-referrer`）。这层只防“别的网页/顺手调用”，
+  **不防本机恶意软件**，不要把应用直接暴露到公网。
+- **服务器模式**：没配 `IOSM_TOKEN` 又没显式 `IOSM_OPEN=1` 会拒绝启动；公开模式有每 IP
+  限流（识别 + 导出/性质等计算接口）、全局排队上限、图片大小/像素上限；错误详情不返回
+  客户端。云端公开模式没有账号体系，不要识别未公开的敏感结构。
+- **开机自启/热键/截图不搞可疑手法**：`HKCU\...\Run` 写的是 `pythonw.exe scripts\desktop.py
+  --minimized`；热键用 `RegisterHotKey`（不装键盘钩子、不记录按键）；截图用系统截屏 API，
+  临时文件识别后即删；没有计划任务、系统服务、隐藏 VBS 或常驻录屏。
+- **杀毒误报的边界**：v1.3.0 仍只发布**纯源码 zip**，不发布未签名的 `.exe` 安装器；
+  `make_shortcut.py` 已从“PowerShell 编码命令”改为纯 ctypes COM。唯一仍会启动隐藏
+  PowerShell 的是「复制到 PPT」的 ChemDraw 自动化（`copy_to_ppt.ps1`，固定脚本、无网络
+  请求，可用 `IOSM_PPT_COPY=0` 关闭）；这在高启发式杀软下仍可能被关注。本项目没有购买
+  代码签名证书，**不承诺 100% 不误报**。下载后请核对发布页的 `SHA256SUMS`；本机 Windows
+  Defender 在开发环境处于关闭状态，未做真实杀软扫描，建议发布后自行上传 VirusTotal 复核。
+- 本机云服务器入口 `远程使用.bat`（含云端口令）与 `tunnel.vbs`（含 SSH 密钥路径）**不进入
+  公开仓库和发布包**；若这两个文件曾随任何仓库或压缩包外传，请轮换云端口令。
+
+## 识别不准怎么办
+
+| 现象 | 处理 |
 |---|---|
-| SMILES | 文本交换、后续计算 |
-| `.mol` | ChemDraw 的 `File → Open` 可以打开 |
-| `.cdxml` | ChemDraw 原生可编辑文件，双击即可打开；生成不要求本机安装 ChemDraw |
-| SVG | 矢量图，适合插入文档或继续排版 |
-| PNG | 位图；可选栏宽和 dpi，适合 Word / PPT / 投稿 |
-| 复制到 PPT | 直接到 PowerPoint 的剪贴板：本机 ChemDraw 对象，或自动降级的 PNG |
+| 结果明显不对 | 截图裁干净（只要一个分子，别带框线、图注文字、坐标轴）；提高分辨率 |
+| 提示「多版本有分歧」 | 说明模型对这张图没把握，逐键对照原图核对，重点看环的连接方式与取代基位置 |
+| 有楔形键 / E-Z 标记 | 立体化学经常识别不准——SMILES 是「连通性草案」，请在画板中手动补立体键 |
+| 提示「图里有缩写标签，但识别结果对不上」 | 说明标签被读错或整个漏读（如 OMe 消失、TBS 只剩 SiMe2），按提示位置逐个核对；图上没写标签却报错的可忽略 |
+| 带电荷（季铵盐等）| 电荷可能被抹平，请在画板中手动补 |
+| 图里有多个分子 / 盐 | 只截一个分子；多个片段会给出警告 |
+| 同位素标记（D、¹³C） | 通常丢失，需手动补 |
+| 完全乱码 | 图片可能是照片/手绘而非标准绘图软件截图——本工具针对干净键线式优化，手绘/拍照图片识别率低 |
+| 画板空白 / 加载失败 | 页面会明确提示「画板没能加载出来」，可点「重试加载画板」或「显示只读结构图」；SMILES 文本框始终可直接编辑，导出不受影响 |
+| 图要放进 Word / 投稿 | 「下载 PNG」下拉框选栏宽和 dpi：单栏 82.6mm、双栏 177.8mm，300 或 600 dpi；像素与物理尺寸都由后端算准并写进元数据 |
+| 图要贴进 PPT | 本机 Windows + ChemDraw：点「复制到 PPT」，到 PowerPoint 里直接 `Ctrl+V`（首次等 10–30 秒启动 ChemDraw，粘进去是可编辑的 ChemDraw 对象）；云端或没装 ChemDraw：同一按钮会自动复制或下载高清 PNG，插入即可 |
 
-**复制到 PPT** 的规则：
+### 画板怎么改（Ketcher）
 
-- Windows 本机通过 `127.0.0.1` / `localhost` 打开页面，且本机装有 ChemDraw：点击后会在后台调用 ChemDraw，把当前结构以可编辑的 ChemDraw 对象写入系统剪贴板。打开 PowerPoint 直接 `Ctrl+V` 即可。首次需要启动 ChemDraw，通常等待 **10–30 秒**。
-- 云端页面、没装 ChemDraw 或其他系统：自动降级为图片模式；能访问安全剪贴板时复制高清 PNG，否则下载 PNG。
-- 需要先完成图片识别并确认结构，导出区才会出现。
+画板是 **Ketcher**，工具栏就和 ChemDraw 那类软件一个思路：
 
-## 识别不准时怎么处理
+| 想做什么 | 怎么做 |
+|---|---|
+| 加原子 / 加键 | 左边竖排工具栏选键型（单键/双键/三键/芳香键），从已有原子往空白处拖 |
+| 换原子种类 | 左边元素按钮（`C`/`N`/`O`/`S`/`F`/`Cl`/`Br`/`I`…），点一下再点目标原子 |
+| **换成任意元素 / 查周期表** | 工具栏里的 **「Periodic Table」**（周期表图标）：它是完整的元素周期表，点元素即可用来画/换原子，还能改电荷与同位素 |
+| 加环 | 工具栏选环模板（苯环、环戊烷…），点空白处 |
+| 删原子 / 删键 | 工具栏的橡皮擦（Erase，快捷键 Del） |
+| 加电荷 / 立体键 | 工具栏电荷 `+`/`−`、实楔/虚楔键按钮 |
+| 画错了 | 顶部 `Undo`/`Redo`（Ctrl+Z / Ctrl+Shift+Z），或点「还原识别结果」 |
+| 缩放 / 全屏 | 顶部缩放输入框、全屏按钮 |
 
-- 截图尽量**只保留一个完整分子**，裁掉图注、坐标轴、表格边框和页面文字。
-- 使用标准绘图软件导出的清晰键线式；**手绘、拍照**识别率明显低。
-- 带楔形键、E/Z 双键、同位素、电荷、多个片段时，结果可能不可靠，请手动补。
-- 置信度数字校准较差，不要只看数值：实测中错误结果的置信度可能高达 96–97%；请以原图核对和“多版本是否一致”的提示为准。
+> 画板是本地 vendor 的离线包（约 21MB），第一次打开要 1–3 秒；它不联网。
 
-### 缩写基团是当前最大的短板
+### 识别把缩写读成元素符号时
 
-实测 16 个常见缩写基团中，约 7 个能正确识别（`Boc`、`CF3`、`CN`、`CO2Me`、`OBn`、`tBu`、`Ac`），其余 9 个（`OMe`、`Ph`、`Et`、`NMe2`、`NO2`、`NH2`、`TBS`、`Ts`、`Bpin`）经常出错或被漏读。常见错误是把标签字母当成元素符号：
+模型会把图里的 `Ph` 读成 `[Pb]`、`TBS` 读成 `[Sb]`、`Ts` 读成 `[Tl]`。检测到这种情况时，
+结果下面会出现一个**蓝色提示框**，里面直接给出展开后的正确结构和一个「换成 Ph」按钮——
+**点一下才替换，不点不会动你的结构**（自动改错分子的风险和改不了一样大）。
 
-| 图上写的 | 可能读成 |
+`Ph`/`TBS`/`Ts`/`Boc` 这四种有确定的候选；其它缩写（`OMe`/`Et`/`NMe2`/`NH2`/`Bpin`）
+因为展开方式不唯一，只给文字警告，需要你在画板上手动补。
+
+
+### 关于缩写基团（实测结论）
+
+**缩写基团确实是这个模型最大的短板，请务必逐个核对。**
+用 16 个常见缩写做基准测试（标准绘图风格渲染的字面标签），结果：
+
+| 能正确识别（6 个） | 会识别错（10 个） |
+|---|---|
+| `Boc` `CF3` `CN` `CO2Me` `OBn` `tBu` | `OMe` `Ph` `Et` `Ac` `NMe2` `NO2` `NH2` `TBS` `Ts` `Bpin` |
+
+失败模式高度一致：**模型把标签上的字母当成了元素符号**，凭空长出一个原子：
+
+| 图上写的 | 模型读成 |
 |---|---|
 | `Ph` | `[Pb]`（铅） |
 | `TBS` | `[Sb]`（锑） |
 | `Ts` | `[Tl]`（铊） |
 | `Bpin` | `[77Br]` |
-| `OMe` | 甲基整个丢失 |
+| `NH2` | `[12CH3]` |
+| `Et` | `[CH2-]` |
+| `Ac` | `[CH2]C(=O)` |
+| `OMe` | 甲基整个丢掉（苯环上直接接羟基/醛） |
 
-检测到可疑元素（Pb、Tl、Sb、Bi、Hg、Cd 或镧系/锕系等）时，界面会弹出警告，并对 `Ph`、`TBS`、`Ts`、`Boc` 提供一键候选替换；**只有点击才会替换，不会自动修改结构**。其他缩写请按原图人工核对。
+识别结果里出现 **Pb / Tl / Sb / Bi / Hg / Cd 或镧系锕系元素**时，工具会明确提示
+「很可能是把缩写标签读成了元素符号」。但另外几种（如 `OMe` 丢甲基）从结果本身看不出来，
+**只能靠你自己对照原图核对带文字标签的位置**。
 
-## “更多工具”：分子性质与原始输出
+### 关于「置信度」这个数字
 
-工作台底部「更多工具」包含：
+界面上会显示模型置信度，但**请不要依赖它**：实测模型输出完全乱码时置信度仍有
+约 92%，而把 `Ph` 读成 `[Pb]` 时高达 97%（比很多正确结果还高）。这个数字校准很差，真实的可靠性信号是
+**「多个预处理版本是否给出相同结果」**——所以有分歧时会明确提示你。
 
-- **计算分子性质**：优先调用本机安装的 [dsh-chem](https://github.com/hyzszyh/dsh-chem) 引擎；没有安装、调用失败或超时时，自动用应用自带的 RDKit 计算，因此任何环境都能用。
-- **模型原始输出**：查看模型未规范化前的原始字符串（仅在和最终结果不同时出现）。
-- **还原识别结果**：把画板恢复为本次识别输出的结构（需要先完成一次图片识别）。
+## 新模型调研（2026-12）
 
-手动输入的结构也可以直接计算性质；原始输出和还原识别结果需要先有识别结果。
+**结论：v1.3.0 不新增识别引擎，继续使用 DECIMER + MolScribe 双模型。**
 
-## 数据与隐私
+我们检索了 QQ 聊天记录/本地消息与公开论文、代码仓库，并实际把候选项装进隔离环境做了
+本项目 120 张基准测试（45 药物 + 48 缩写 + 27 多官能团/金属复杂图）：
 
-- 默认会把识别图片、模型原始输出、人工确认结果和导出记录写到本机：
-  `data/collected/`（`samples.jsonl`、`labels.jsonl`、`exports.jsonl`、`images/`）。
-- **这些数据只在本机，不会上传**；不记录 IP、账号或身份信息。
-- 如果不想留存，启动前设置环境变量 `IOSM_COLLECT=0`。
-- 画板和识别依赖均为本地文件/本地 Python 进程；安装时需要联网下载依赖和模型。
+| 方案 | 许可/可用性 | 本项目基准 exact | 结论 |
+|---|---|---|---|
+| 现有 DECIMER + MolScribe（dual） | 已集成 | **102/120** | 保留 |
+| OCSRGlyph | Apache-2.0，权重公开，CPU 推理快 | 83/120 | 不接入（综合更弱、无独特增益） |
+| MolSight（AAAI 2026） | 论文/代码公开，许可与权重需逐项核实 | 未接 | 指标接近现有方案，暂不引入 |
+| MinerU.Chem | 论文公开，**未找到公开权重** | 未测 | 无法本地部署 |
+| COMO | CC BY-NC（禁商用） | 未接 | 许可不适合直接集成 |
+| MolParser | CC BY-NC-SA | 未接 | 许可不适合直接集成 |
 
-## 常见问题
+OCSRGlyph 的进一步分析：在现有双模型**不一致的 20 张**图上，现有流程的 MolScribe 备选
+结果 **20/20 正确**，OCSRGlyph 没有救回任何独有案例；再为它引入一个独立环境/权重
+（约 374 MB）只会增加安装体积与维护面。因此调研产物（`ocsr_trial/`，含试用环境、权重、
+基准 JSON）只留在本地并已加入 `.gitignore`，不进入公开仓库或发布包。
 
-- **只显示一个模型 / 第二引擎未启用**：运行安装向导的「重新运行安装/修复」，或
-  `venv\Scripts\python.exe scripts\install_molscribe.py`。安装会优先复用现有 Python / PyTorch，不必重装整包。
-- **桌面窗口没有打开**：会自动回退浏览器；也可以在命令行运行
-  `venv\Scripts\python.exe scripts\desktop.py --browser`。Windows 桌面窗口依赖 WebView2。
-- **想创建/重建桌面快捷方式**：`venv\Scripts\python.exe scripts\make_shortcut.py`。
-- **模型权重下载中断**：重新运行 `scripts/download_models.py` / `scripts/download_molscribe.py`（均支持断点续传）。
-- **环境自检**：`venv\Scripts\python.exe scripts\check_env.py --quick`（快速）或 `--full`（实际加载引擎并做冒烟推理）。
-- **识别质量调优**：`venv\Scripts\python.exe scripts\benchmark.py --help`；修改预处理、择优规则或识别相关代码后，先跑基准防止回归。
-- **启动报识别引擎错误**：查看日志或 `start_app.bat` 窗口。常见原因是 TensorFlow / Keras 版本不匹配，可尝试
-  `venv\Scripts\python.exe -m pip install "tensorflow>=2.17,<2.19"` 后重启。
-- **画板没有加载成功**：页面会明确提示，可以点「重试加载画板」或「先看只读结构图」继续；SMILES 文本框始终可以直接编辑，识别和大部分导出不依赖画板显示成功。
-- **想贡献或报告问题**：欢迎在 GitHub Issue 里贴出复现步骤；如涉及识别错误，请说明图片类型（截图/手绘/拍照）、输入文件和期望结构。请勿上传包含未发表数据的截图。
+> 说明：以上是“在本项目数据上是否值得默认集成”的工程结论，不是对论文方法本身的优劣
+> 判断；如果以后有新的公开权重或许可更宽松的模型，可以按同样的 120 张基准 + 独立 venv
+> 子进程方式再评估。
 
-## 开发与验证
+## 更多工具：分子性质
 
-- 主要代码：`scripts/app.py` 是唯一的 Flask 后端，`scripts/decimer_loader.py` 加载 DECIMER，`scripts/chem_validate.py` 做化学合理性与候选修复，`scripts/static/index.html` 是单文件前端。
-- 桌面入口：`scripts/desktop.py`（pywebview 原生窗口）、`scripts/setup_gui.py`（图形安装向导）、`scripts/make_shortcut.py`（快捷方式）。
-- 双模型环境：`scripts/install_molscribe.py`、`scripts/download_molscribe.py`、`requirements-molscribe.txt`；MolScribe 源码兼容层在 `molscribe_trial/MolScribe-main` 与 `molscribe_trial/shims`，权重和虚拟环境不在仓库内。
-- 前端和后台之间全部走相对路径，方便部署在子路径下。
-- 快速回归（约 1 分钟）：
+画板下方的 **「更多工具 → 计算分子性质」** 一直可用：分子式、MW、精确质量、logP、TPSA、HBD/HBA、可旋转键、QED、InChIKey 都能算。
 
-  ```powershell
-  venv\Scripts\python.exe scripts\benchmark.py --cases drug,abbrev --limit 8 --tag smoke
-  ```
+- 本机装了 `dsh-chem`（仓库 `github.com/hyzszyh/dsh-chem`）时，优先调用他的独立引擎（RDKit 2026.9.1）：不合并代码，只走进程边界，参数是一个 JSON、最后一行永远是 JSON。实测每次约 0.14–0.16 秒（含进程启动）。
+- **没装 dsh-chem 或他的引擎调用失败时，自动用应用自带的 RDKit 算**，所以云端（2GB 服务器没装插件）也能正常计算，不再隐藏这一栏。
+- 「模型原始输出」和「还原识别结果」需要先完成图片识别；原始输出还与规范化结果不同时才出现。手动输入的结构可以直接算性质。
+- 装 dsh-chem：`git clone https://github.com/hyzszyh/dsh-chem.git && python dsh-chem/bin/install.py`（约 300MB 独立 venv）；卸：`python dsh-chem/bin/install.py --remove`。不装完全不影响识别和导出。
 
-- 画板离线包位于 `scripts/static/ketcher/`，打包脚本及版本记录在 `scripts/ketcher_build/`；不要删除其中任何文件。
-- 本仓库不包含 `venv/`、模型权重、个人数据和论文批量处理脚本；这些内容与本应用运行无关，或含有作者本地环境信息。
+另外两个格式上的互通不需要装任何东西：我们导出的 `.mol` / `.cdxml` / PNG，他的
+`chem_parse` / `chem_props` / `chem_draw` 本来就吃。
 
-## 许可与致谢
+## 疑难解答
 
-本项目自有代码采用 [MIT License](LICENSE)。
+- **启动报端口被占**：5000–5009 都被占时无法启动，关掉占用程序再试
+- **识别引擎加载失败**：看黑窗口报错。最常见是 TF/Keras 版本问题，尝试：
+  `venv\Scripts\python.exe -m pip install "tensorflow>=2.17,<2.19"` 后重跑
+- **模型权重没下完**：`venv\Scripts\python.exe scripts\download_models.py`（DECIMER）/
+  `venv\Scripts\python.exe scripts\download_molscribe.py`（MolScribe，均支持断点续传）
+- **环境自检**：`venv\Scripts\python.exe scripts\check_env.py --quick`（快速）/ `--full`（真加载引擎）
+- **MolScribe 没装好、只剩单模型**：`venv\Scripts\python.exe scripts\install_molscribe.py`
+  会自动复用已有的 PyTorch/Python 环境；也可用桌面安装向导的「重新运行安装/修复」
+- **桌面窗口打不开**：会自动回退到浏览器；也可手动运行
+  `venv\Scripts\python.exe scripts\desktop.py --browser`；缺少 `pywebview` 时重跑安装向导即可
+- **关闭窗口后程序还在/找不到托盘图标**：这是 v1.3.0 的默认行为（隐藏到托盘）。看屏幕
+  右下角托盘区（可能要展开 `^`）；托盘菜单「退出」才会彻底退出。若托盘组件没装好，
+  关闭窗口会直接退出，设置弹窗会显示原因；重跑安装向导或 `pip install -r requirements.txt`
+  可补上 `pystray`。浏览器模式没有托盘。
+- **快捷键按了没反应**：先看「设置」里快捷键是否被其他程序占用（会保留旧键并提示）；
+  `Ctrl+Alt+S` 经常被输入法/显卡/截图工具占用，默认已改用 `Alt+Shift+S`。只开了一个实例
+  并且是桌面模式时热键才生效；浏览器模式不启用全局快捷键。
+- **截图识别没出现遮罩/截不到副屏**：确认从桌面快捷方式或 `desktop.py` 启动（不是浏览器），
+  且设置里截图组件为就绪；多屏/高 DPI 已按虚拟桌面坐标处理，若仍异常可先在托盘菜单
+  「截图识别」重试，或直接用 `Win+Shift+S` 截图后 `Ctrl+V` 粘贴。
+- **开机自启没生效**：在「设置」或托盘菜单重新开关一次；自启写的是当前用户
+  `HKCU\...\Run`，不需要管理员权限。移动过安装目录后旧路径会失效，请重新开关。
+  安全软件拦截注册表写入时，先看拦截提示再决定是否放行。
+- **杀毒软件报毒**：先核对发布页 `SHA256SUMS` 和报毒文件，见 [SECURITY.md](SECURITY.md)；
+  只读识别/导出可先用 `--browser` 或设 `IOSM_PPT_COPY=0` 排查。
+- **创建快捷方式**：`venv\Scripts\python.exe scripts\make_shortcut.py`
+- **识别质量调优**：`venv\Scripts\python.exe scripts\benchmark.py --help`
+  （改预处理/择优规则后跑 `--diff` 对比，防止越改越差；详见 CLAUDE.md）
+- 项目所在路径**建议不含中文和空格**更稳（当前路径含中文，识别临时文件已规避，但个别杀软/环境组合可能有奇异问题）
 
-第三方组件（完整说明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)）：
+## 本地数据留存（用来以后改进识别）
 
-- **DECIMER**：MIT License，<https://github.com/Kohulan/DECIMER-Image_Transformer>
-- **MolScribe**：MIT License，<https://github.com/thomas0809/MolScribe>（源码随仓库提供，权重在安装时下载）
-- **Ketcher / Indigo**（离线内置画板及引擎）：Apache License 2.0，<https://github.com/epam/ketcher>、<https://github.com/epam/indigo>
-- **RDKit**：BSD 3-Clause，<https://github.com/rdkit/rdkit>
-- **Flask**、**TensorFlow**、**RapidOCR**、**Pillow**、**pywebview** 等依赖遵循各自的开源许可证
-- **ChemDraw**（可选，不随本仓库分发）：用于「复制到 PPT」与「用 ChemDraw 打开」，需要用户自行安装并持有其许可
+应用会把**识别过的图 + 当时的识别结果 + 你的确认结果 + 最终导出的结构**
+写到本机 `data/collected/`（`samples.jsonl` / `labels.jsonl` / `exports.jsonl` + `images/`）。
 
-画板离线包（Ketcher / Indigo）与 MolScribe 的许可证文件见 `licenses/`。
+- **只写本机，不上传**；不记录 IP、账号或任何身份信息
+- 关掉：启动前设环境变量 `IOSM_COLLECT=0`
+- 想看攒了多少：`data/collected/*.jsonl` 每行一条 JSON；图片按 sha256 命名，同图只存一份
+- 服务器上如果也要留，需要在 `docker-compose.yml` 挂一个 `data/collected` 卷（默认容器内会丢）
 
----
+## 技术栈
 
-## English summary
+Flask（本地后端）+ DECIMER 2.8（深度学习 OCSR，权重来自 Zenodo 公开数据）+ 可选复用的
+PyTorch MolScribe 第二引擎 + RDKit（SMILES ↔ molfile ↔ SVG）+ **Ketcher**（网页分子画板，
+含 Indigo WASM 引擎，**已本地化，不需要联网**）+ **pywebview/WebView2**（桌面原生窗口，
+失败时回退浏览器）+ **pystray/Pillow**（系统托盘与截图）+ Windows ctypes
+（`RegisterHotKey` 全局快捷键、`IShellLinkW` 快捷方式、`CreateMutexW` 单实例、注册表自启）。
 
-A local app that turns a single chemical structure drawing into an editable molecule:
+安全层：默认仅回环监听、Host/Origin 校验、每进程随机本地 token、安全响应头、限流与
+导出串行、输入尺寸/长度上限（详见 [SECURITY.md](SECURITY.md)）。
 
-**screenshot → DECIMER + MolScribe OCSR → Ketcher canvas → SMILES / MOL / CDXML / SVG / PNG / copy to PowerPoint (ChemDraw object on Windows, PNG fallback elsewhere)**
+安装/启动使用 Python 的 Tkinter 图形向导（`scripts/setup_gui.py`）与桌面启动器
+（`scripts/desktop.py`）。全部本地运行，截图不上传任何服务器；云端公开入口是另一套部署
+（`deploy/`），需显式开启公开模式。
 
-It is **not** a static-only site: the UI is static HTML/CSS/JS, but recognition and structure processing require the bundled Flask/Python backend, so GitHub Pages cannot host the full application.
-
-The project is primarily tested on Windows with Python 3.12. Run `安装图片转SMILES.bat` (graphical installer) or `setup.bat` once; afterwards launch with the desktop shortcut or `启动图片转SMILES.bat`. The installer reuses existing Python/PyTorch environments and installs both DECIMER and MolScribe by default. Results are drafts — always verify labels, stereochemistry, charges and abbreviated groups before exporting. Own code is MIT licensed; third-party components retain their licenses (see `THIRD_PARTY_NOTICES.md`).
+> **未内置新识别引擎**：2026-12 调研的 OCSRGlyph 等候选没有带来增益，v1.3.0 继续使用
+> DECIMER + MolScribe 双模型（见上文「新模型调研」）。

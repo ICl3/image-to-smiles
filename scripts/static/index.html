@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>图片转 SMILES · 本地结构识别工作台</title>
   <meta name="description" content="把有机化学结构式截图转换为可编辑的 SMILES 与分子结构：DECIMER + MolScribe 双模型识别，Ketcher 画板核对，导出 ChemDraw 可编辑格式。">
+  <meta name="iosm-token" content="__IOSM_TOKEN__">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='10' fill='%2312241D'/%3E%3Cpath d='M32 10 51 21v22L32 54 13 43V21z' fill='none' stroke='%23F4F0E7' stroke-width='3'/%3E%3Cpath d='M13 43h38M32 10v22l19 11M32 32 13 21' fill='none' stroke='%23D9977C' stroke-width='2'/%3E%3C/svg%3E">
   <style>
     :root {
@@ -163,6 +164,33 @@
       text-transform: uppercase;
     }
     .site-nav .nav-cta:hover { background: var(--moss); color: #fff; }
+    .site-nav .nav-settings {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 0;
+      border: none;
+      background: transparent;
+      color: var(--ink-2);
+      font-size: 13px;
+      letter-spacing: .05em;
+      line-height: 1.7;
+      white-space: nowrap;
+    }
+    .site-nav .nav-settings svg { width: 14px; height: 14px; flex: none; }
+    .site-nav .nav-settings:hover { color: var(--ink); }
+    .site-nav .nav-settings::after {
+      content: "";
+      position: absolute;
+      left: 0;
+      bottom: -2px;
+      width: 0;
+      height: 1px;
+      background: var(--red);
+      transition: width .2s ease;
+    }
+    .site-nav .nav-settings:hover::after { width: 100%; }
 
     .hero {
       position: relative;
@@ -467,6 +495,39 @@
       text-decoration: none;
     }
     .wb-link:hover { color: var(--red); border-color: var(--red); }
+    .wb-action {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 11px;
+      border: 1px solid var(--line);
+      border-radius: 3px;
+      background: var(--paper-3);
+      color: var(--ink-2);
+      font-size: 12px;
+      font-weight: 500;
+      line-height: 1.4;
+      letter-spacing: .02em;
+      white-space: nowrap;
+      transition: background .18s ease, color .18s ease, border-color .18s ease;
+    }
+    .wb-action svg { width: 13px; height: 13px; flex: none; }
+    .wb-action:hover { background: var(--ink); border-color: var(--ink); color: var(--paper); }
+    .wb-action.snip { border-color: var(--moss); color: var(--moss); }
+    .wb-action.snip:hover { background: var(--moss); border-color: var(--moss); color: #fff; }
+    .wb-action .kbd {
+      padding: 1px 5px;
+      border: 1px solid currentColor;
+      border-radius: 2px;
+      font-family: var(--mono);
+      font-size: 9px;
+      font-weight: 400;
+      letter-spacing: .02em;
+      opacity: .72;
+    }
+    .wb-action:disabled { opacity: .48; cursor: not-allowed; }
+    .wb-action:disabled:hover { background: var(--paper-3); border-color: var(--line); color: var(--ink-2); }
+    .wb-action.snip:disabled:hover { background: var(--paper-3); border-color: var(--moss); color: var(--moss); }
     .wb-main { max-width: var(--max); margin: 0 auto; padding: 46px 32px 70px; }
     .wb-heading {
       display: flex;
@@ -776,6 +837,167 @@
       white-space: nowrap;
     }
 
+    /* ---------- 设置弹窗 ---------- */
+    .settings-modal {
+      position: fixed;
+      inset: 0;
+      z-index: 1250;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 28px 18px;
+      background: rgba(14, 25, 20, .58);
+      overflow-y: auto;
+    }
+    .settings-card {
+      width: min(560px, 100%);
+      max-height: calc(100vh - 56px);
+      overflow-y: auto;
+      border: 1px solid var(--line);
+      border-radius: 4px;
+      background: var(--paper);
+      box-shadow: 0 24px 70px rgba(0, 0, 0, .32);
+      cursor: default;
+    }
+    .settings-head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 22px 24px 16px;
+      border-bottom: 1px solid var(--line);
+    }
+    .settings-head .eyebrow { margin: 0 0 7px; font-size: 9.5px; }
+    .settings-head h2 {
+      display: flex;
+      align-items: baseline;
+      gap: 10px;
+      margin: 0;
+      font-family: var(--display);
+      font-size: 26px;
+      font-weight: 600;
+      line-height: 1.25;
+    }
+    .settings-badge {
+      padding: 2px 8px;
+      border: 1px solid var(--line-strong);
+      border-radius: 999px;
+      color: var(--muted);
+      font-family: var(--mono);
+      font-size: 9px;
+      font-weight: 400;
+      letter-spacing: .08em;
+      white-space: nowrap;
+    }
+    .settings-close {
+      flex: none;
+      width: 32px;
+      height: 32px;
+      border: 1px solid var(--line);
+      border-radius: 50%;
+      background: transparent;
+      color: var(--ink-2);
+      font-size: 20px;
+      line-height: 1;
+    }
+    .settings-close:hover { background: var(--ink); border-color: var(--ink); color: var(--paper); }
+    .settings-body { padding: 6px 24px 22px; }
+    .settings-note {
+      margin: 14px 0 0;
+      padding: 9px 12px;
+      border: 1px dashed var(--line-strong);
+      border-radius: 3px;
+      background: var(--paper-2);
+      color: var(--ink-2);
+      font-size: 11.5px;
+      line-height: 1.65;
+    }
+    .settings-note.warn { border-color: #D8B3A4; border-style: solid; background: var(--red-pale); color: var(--red-2); }
+    .settings-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 18px;
+      padding: 15px 0;
+      border-bottom: 1px solid var(--line);
+    }
+    .settings-row-text { min-width: 0; }
+    .settings-row-text strong { display: block; font-size: 13px; font-weight: 600; }
+    .settings-row-text span { display: block; margin-top: 2px; color: var(--muted); font-size: 11.5px; line-height: 1.6; }
+    .settings-row.is-disabled { opacity: .62; }
+    .settings-block { padding: 15px 0; border-bottom: 1px solid var(--line); }
+    .settings-block.is-disabled { opacity: .62; }
+    .settings-row-hotkey { padding: 0; border-bottom: none; align-items: flex-start; }
+    .settings-field { flex: none; width: 190px; }
+    .settings-warn {
+      margin: 10px 0 0;
+      padding: 8px 11px;
+      border: 1px solid #D8B3A4;
+      border-radius: 3px;
+      background: var(--red-pale);
+      color: var(--red-2);
+      font-size: 11.5px;
+      line-height: 1.65;
+    }
+    .settings-warn.ok {
+      border-color: var(--line-strong);
+      background: var(--paper-2);
+      color: var(--ink-2);
+    }
+    .settings-actions {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+      padding: 16px 0 2px;
+    }
+    .settings-hint { flex: 1 1 200px; color: var(--muted); font-size: 11px; line-height: 1.6; }
+    .settings-notes {
+      margin-top: 16px;
+      padding-top: 14px;
+      border-top: 1px solid var(--line);
+      color: var(--muted);
+      font-size: 11px;
+      line-height: 1.7;
+    }
+    .settings-notes p { margin: 0; }
+    .settings-notes p + p { margin-top: 4px; }
+    .settings-notes code {
+      padding: 1px 4px;
+      border: 1px solid var(--line);
+      border-radius: 2px;
+      background: var(--paper-3);
+      color: var(--ink-2);
+      font-family: var(--mono);
+      font-size: 10px;
+    }
+    .switch {
+      position: relative;
+      flex: none;
+      width: 44px;
+      height: 24px;
+      padding: 0;
+      border: 1px solid var(--line-strong);
+      border-radius: 999px;
+      background: var(--paper-2);
+      transition: background .18s ease, border-color .18s ease;
+    }
+    .switch::after {
+      content: "";
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: var(--white);
+      box-shadow: 0 1px 3px rgba(18, 36, 29, .25);
+      transition: transform .18s ease;
+    }
+    .switch[aria-checked="true"] { background: var(--moss); border-color: var(--moss); }
+    .switch[aria-checked="true"]::after { transform: translateX(20px); background: #fff; }
+    .switch:disabled { opacity: .55; cursor: not-allowed; }
+
     @keyframes spin { to { transform: rotate(360deg); } }
     @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
     @keyframes toastIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
@@ -824,11 +1046,14 @@
       .final-inner { flex-direction: column; align-items: flex-start; gap: 26px; }
       .site-footer { padding: 18px 20px; }
       .footer-inner { flex-direction: column; gap: 6px; }
-      .wb-bar-inner { padding: 10px 20px; }
+      .wb-bar-inner { padding: 10px 20px; flex-wrap: wrap; row-gap: 8px; }
       .brand-small .brand-text strong { font-size: 15px; }
       .brand-small .brand-text small { display: none; }
-      .wb-bar-right { gap: 12px; }
+      .wb-bar-right { gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
       .wb-link { font-size: 11px; }
+      .wb-action { padding: 5px 8px; font-size: 11px; }
+      .wb-action .kbd { display: none; }
+      .site-nav .nav-settings { display: none; }
       .engine-pill { padding: 4px 8px; font-size: 9px; }
       .wb-main { padding: 30px 16px 46px; }
       .wb-heading { flex-direction: column; align-items: stretch; gap: 20px; }
@@ -846,6 +1071,17 @@
       .toasts { bottom: 16px; }
       .lightbox { padding: 12px; }
       .lightbox-hint { font-size: 8.5px; }
+      .settings-modal { padding: 14px 10px; }
+      .settings-card { max-height: calc(100vh - 28px); }
+      .settings-head { padding: 18px 18px 13px; }
+      .settings-head h2 { font-size: 23px; }
+      .settings-body { padding: 4px 18px 18px; }
+      .settings-row { gap: 12px; }
+      .settings-row-hotkey { flex-direction: column; align-items: stretch; gap: 9px; }
+      .settings-field { width: 100%; max-width: 280px; }
+      .settings-actions .btn { width: 100%; }
+      .settings-hint { flex-basis: 100%; }
+      .settings-notes { font-size: 10.5px; }
     }
 
     @media (prefers-reduced-motion: reduce) {
@@ -874,6 +1110,10 @@
           <a href="#how">怎么用</a>
           <a href="#limits">识别边界</a>
           <a href="#faq">常见问题</a>
+          <button type="button" class="nav-settings" id="settingsBtnHome" aria-label="打开设置" aria-haspopup="dialog" title="设置">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
+            <span>设置</span>
+          </button>
           <a class="nav-cta" href="#workbench">打开工作台 →</a>
         </nav>
       </div>
@@ -1039,7 +1279,7 @@
 
     <footer class="site-footer">
       <div class="footer-inner">
-        <span>v1.2.0 · DECIMER / MolScribe · Ketcher</span>
+        <span><span data-iosm-version>v1.3.0</span> · DECIMER / MolScribe · Ketcher</span>
         <span>图片默认留在当前运行环境 · 不上传第三方服务</span>
       </div>
     </footer>
@@ -1063,6 +1303,15 @@
         </a>
         <div class="wb-bar-right">
           <span class="engine-pill" id="engineBadge" title="识别引擎状态"><span class="dot"></span><span id="engineText">检查服务</span></span>
+          <button type="button" class="wb-action snip" id="snipBtn" aria-label="截图识别" title="截图识别" hidden>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2v14a2 2 0 0 0 2 2h14"></path><path d="M18 22V8a2 2 0 0 0-2-2H2"></path></svg>
+            <span>截图识别</span>
+            <kbd class="kbd" id="snipKbd">Alt+Shift+S</kbd>
+          </button>
+          <button type="button" class="wb-action" id="settingsBtnWorkbench" aria-label="打开设置" aria-haspopup="dialog" title="设置">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
+            <span>设置</span>
+          </button>
           <a class="wb-link" href="#home">← 使用说明</a>
         </div>
       </div>
@@ -1238,7 +1487,7 @@
         </section>
       </div>
 
-      <p class="wb-footnote">识别结果只作为草案；请在画板上核对后再导出。 · v1.2.0 · Flask · DECIMER / MolScribe · Ketcher</p>
+      <p class="wb-footnote">识别结果只作为草案；请在画板上核对后再导出。 · <span data-iosm-version>v1.3.0</span> · Flask · DECIMER / MolScribe · Ketcher</p>
     </main>
   </div>
 
@@ -1248,6 +1497,63 @@
     <button type="button" class="lightbox-close" id="lightboxClose" aria-label="关闭预览">×</button>
     <img id="lightboxImg" alt="原图放大预览">
     <div class="lightbox-hint">点击空白处或按 Esc 关闭 · 滚轮缩放</div>
+  </div>
+
+  <!-- ==================== 设置弹窗 ==================== -->
+  <div id="settingsModal" class="settings-modal" role="dialog" aria-modal="true" aria-labelledby="settingsTitle" hidden>
+    <div id="settingsCard" class="settings-card">
+      <div class="settings-head">
+        <div>
+          <p class="eyebrow">Settings</p>
+          <h2 id="settingsTitle">设置 <span class="settings-badge">桌面版</span></h2>
+        </div>
+        <button type="button" class="settings-close" id="settingsClose" aria-label="关闭设置" title="关闭设置">×</button>
+      </div>
+      <div class="settings-body">
+        <p class="settings-note warn" id="desktopModeNote" hidden>桌面功能仅在桌面版可用。</p>
+
+        <div class="settings-row" id="rowMinimize">
+          <div class="settings-row-text">
+            <strong id="minimizeLabel">最小化到托盘</strong>
+            <span id="minimizeDesc">关闭窗口时缩到系统托盘，不打断正在进行的识别或核对。</span>
+          </div>
+          <button type="button" class="switch" id="setMinimize" role="switch" aria-checked="false" aria-labelledby="minimizeLabel" disabled></button>
+        </div>
+
+        <div class="settings-row" id="rowAutostart">
+          <div class="settings-row-text">
+            <strong id="autostartLabel">开机自启</strong>
+            <span id="autostartDesc">登录电脑后自动启动，并最小化到托盘。</span>
+          </div>
+          <button type="button" class="switch" id="setAutostart" role="switch" aria-checked="false" aria-labelledby="autostartLabel" disabled></button>
+        </div>
+
+        <div class="settings-block" id="rowHotkey">
+          <div class="settings-row settings-row-hotkey">
+            <div class="settings-row-text">
+              <strong id="hotkeyLabel">截图识别快捷键</strong>
+              <span>在任意窗口按下即可框选屏幕区域；选“关闭快捷键”后，请在托盘菜单里使用截图识别，或按 Ctrl+V 粘贴截图。</span>
+            </div>
+            <div class="settings-field">
+              <span class="select-wrap">
+                <select id="setHotkey" aria-labelledby="hotkeyLabel" aria-label="截图识别快捷键" disabled></select>
+              </span>
+            </div>
+          </div>
+          <p class="settings-warn" id="hotkeyWarn" role="status" hidden></p>
+        </div>
+
+        <div class="settings-actions">
+          <button type="button" class="btn btn-primary" id="snipNowBtn" disabled>立即截图识别</button>
+          <span class="settings-hint" id="snipNowHint">桌面功能仅在桌面版可用；浏览器里可直接按 Ctrl+V 粘贴截图。</span>
+        </div>
+
+        <div class="settings-notes">
+          <p>版本 <span id="settingsVersion">v1.3.0</span> · 识别与确认记录只保存在本机，可用 <code>IOSM_COLLECT=0</code> 关闭。</p>
+          <p>截图识别仅在桌面版可用，全局快捷键见上。</p>
+        </div>
+      </div>
+    </div>
   </div>
 
   <script>
@@ -1316,6 +1622,21 @@
       let modelReady = false;
       let autotestStarted = false;
 
+      // ====================== 桌面端设置 / 截图状态 ======================
+      const HOTKEY_FALLBACK = ["Alt+Shift+S", "Ctrl+Alt+S", "Ctrl+Shift+S", "Ctrl+Alt+A", "off"];
+      const PENDING_POLL_MS = 1500;
+
+      let desktopState = null;
+      let desktopLoadSeq = 0;
+      let settingsLoading = false;
+      let settingsSaving = false;
+      let settingsReturnFocus = null;
+      let snipBusy = false;
+      let pendingTimer = null;
+      let pendingBusy = false;
+      let pendingExpired = false;
+      let lastExpiredToast = 0;
+
       // ====================== 基础辅助 ======================
       function showToast(message, type) {
         if (!message) return;
@@ -1375,16 +1696,77 @@
         });
       }
 
+      // ====================== 本地访问令牌 / 统一请求封装 ======================
+      // 后端只在本机模式把随机令牌注入 <meta name="iosm-token">；云端或旧页面为空，
+      // 此时不发空头。令牌只放请求头，不硬编码、不进日志。
+      function localToken() {
+        const meta = document.querySelector('meta[name="iosm-token"]');
+        if (!meta) return "";
+        const raw = String(meta.getAttribute("content") || "").trim();
+        // 注意：占位符拆成两段写。app.py 的 index() 只替换 meta 那一处，但拆开可避免
+        // 以后有人误改回全文替换时，把这里的守卫一起替换成真实 token（会导致所有 POST 403）。
+        if (!raw || raw === "__IOSM_" + "TOKEN__") return "";
+        return raw;
+      }
+
+      function needsLocalToken(url, method) {
+        const m = String(method || "GET").toUpperCase();
+        if (m !== "GET" && m !== "HEAD" && m !== "OPTIONS") return true;
+        // 待取截图接口是本地敏感数据，后端要求 GET 也带令牌
+        return /(^|\/)api\/desktop\/pending(\?|$)/.test(String(url || ""));
+      }
+
+      function apiFetch(url, options) {
+        const opts = Object.assign({}, options || {});
+        const method = opts.method || "GET";
+        const headers = Object.assign({}, opts.headers || {});
+        if (needsLocalToken(url, method)) {
+          const token = localToken();
+          if (token) headers["X-IOSM-Token"] = token;
+        }
+        opts.headers = headers;
+        return fetch(url, opts);
+      }
+
+      // 403 可能来自本地令牌过期，也可能来自云端口令/来源校验；优先展示后端中文说明。
+      async function forbiddenMessage(resp) {
+        let text = "";
+        try { text = await resp.text(); } catch (_) {}
+        let data = null;
+        try { data = JSON.parse(text); } catch (_) {}
+        if (data && data.message) return String(data.message);
+        const first = String(text || "").split(/\r?\n/)[0].trim();
+        if (first && first.length <= 160) {
+          if (first.indexOf("口令") >= 0) return "需要访问口令：请在地址后面加 ?k=你的口令。";
+          return first;
+        }
+        return "页面已过期，请刷新本页后再试。";
+      }
+
+      function expiredToastOnce(message) {
+        const now = Date.now();
+        if (now - lastExpiredToast < 4000) return;
+        lastExpiredToast = now;
+        showToast(message || "页面已过期，请刷新本页后再试。", "err");
+      }
+
       async function postJson(url, body) {
-        const resp = await fetch(url, {
+        const resp = await apiFetch(url, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(body)
         });
+        if (resp.status === 403) {
+          const err = new Error(await forbiddenMessage(resp));
+          err.expired = true;
+          throw err;
+        }
         let data = {};
         try { data = await resp.json(); } catch (_) { data = {}; }
         if (!resp.ok || data.status === "error") {
-          throw new Error(data.message || ("HTTP " + resp.status));
+          const err = new Error(data.message || ("HTTP " + resp.status));
+          err.data = data;
+          throw err;
         }
         return data;
       }
@@ -1427,7 +1809,7 @@
           location.hash = "#workbench";
           showWorkbench(false);
         }
-        loadImageBlob(blob);
+        return loadImageBlob(blob);
       }
 
       // ====================== 自检入口（旧 #autotest 兼容） ======================
@@ -1868,11 +2250,22 @@
         validity = "checking";
         updateGate();
         try {
-          const resp = await fetch("api/molfile", {
+          const resp = await apiFetch("api/molfile", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ smiles: smiles })
           });
+          if (resp.status === 403) {
+            const msg = await forbiddenMessage(resp);
+            if (mySeq !== validateSeq || currentSmiles() !== smiles) return false;
+            validity = "invalid";
+            $("smiles").classList.add("invalid");
+            setBoardTip(null, msg);
+            expiredToastOnce(msg);
+            if (!recognizing) setStatus("结构需修正", "warn");
+            updateGate();
+            return false;
+          }
           let data = {};
           try { data = await resp.json(); } catch (_) { data = {}; }
           if (mySeq !== validateSeq || currentSmiles() !== smiles) return false;
@@ -2243,12 +2636,18 @@
         startTick();
         updateBoardOverlay();
         try {
-          const resp = await fetch("api/recognize", {
+          const resp = await apiFetch("api/recognize", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ image_b64: imageB64, mode: $("recMode").value || "dual" }),
             signal: controller.signal
           });
+          if (resp.status === 403) {
+            const msg = await forbiddenMessage(resp);
+            if (mySeq !== reqSeq) return;
+            showRecognitionError(msg);
+            return;
+          }
           let data = {};
           try { data = await resp.json(); } catch (_) { data = {}; }
           if (mySeq !== reqSeq) return;
@@ -2351,8 +2750,451 @@
 
       function closeLightbox() {
         $("lightbox").hidden = true;
-        document.body.classList.remove("modal-open");
+        if ($("settingsModal").hidden) document.body.classList.remove("modal-open");
       }
+
+      // ====================== 桌面端：设置弹窗 / 截图 / 待处理截图 ======================
+      function applyVersion(version) {
+        const v = String(version || "").trim();
+        if (!v) return;
+        const label = "v" + v.replace(/^v/i, "");
+        const el = $("settingsVersion");
+        if (el) el.textContent = label;
+        document.querySelectorAll("[data-iosm-version]").forEach((node) => {
+          node.textContent = label;
+        });
+      }
+
+      function showDesktopNote(text) {
+        const note = $("desktopModeNote");
+        if (!note) return;
+        note.textContent = text || "";
+        note.hidden = !text;
+        if (text) note.classList.add("warn");
+      }
+
+      function normalizeDesktopState(raw) {
+        const d = raw && typeof raw === "object" ? raw : {};
+        const choices = Array.isArray(d.hotkey_choices) && d.hotkey_choices.length
+          ? d.hotkey_choices.map((x) => String(x))
+          : HOTKEY_FALLBACK.slice();
+        return {
+          desktop_mode: !!d.desktop_mode,
+          tray_ready: !!d.tray_ready,
+          tray_message: String(d.tray_message || ""),
+          snip_available: !!d.snip_available,
+          hotkey: String(d.hotkey || ""),
+          hotkey_ok: d.hotkey_ok !== false,
+          hotkey_message: String(d.hotkey_message || ""),
+          hotkey_choices: choices,
+          minimize_to_tray: d.minimize_to_tray !== false,
+          autostart: !!d.autostart,
+          version: String(d.version || "")
+        };
+      }
+
+      function setSwitch(el, on) {
+        if (el) el.setAttribute("aria-checked", on ? "true" : "false");
+      }
+
+      function fillHotkeyOptions(choices, current) {
+        const sel = $("setHotkey");
+        if (!sel) return;
+        const list = (choices && choices.length ? choices : HOTKEY_FALLBACK).slice();
+        if (current && list.indexOf(current) < 0) list.push(current);
+        sel.innerHTML = "";
+        list.forEach((key) => {
+          const opt = document.createElement("option");
+          opt.value = key;
+          opt.textContent = key === "off" ? "关闭快捷键" : key;
+          sel.appendChild(opt);
+        });
+        sel.value = current && list.indexOf(current) >= 0 ? current : list[0];
+      }
+
+      // 所有控件的可用性集中在这里算：浏览器/远程模式全部禁用；读取/保存中禁用；截图组件未就绪禁用。
+      function syncSettingsControls() {
+        const state = desktopState;
+        const busy = settingsLoading || settingsSaving;
+        const desktop = !!(state && state.desktop_mode);
+        const minimizeDisabled = !desktop || busy;
+        const autostartDisabled = !desktop || busy;
+        const hotkeyDisabled = !desktop || busy || !state || !state.hotkey_choices.length;
+        const snipDisabled = busy || snipBusy || !desktop || !state || !state.snip_available;
+        const setMin = $("setMinimize");
+        const setAuto = $("setAutostart");
+        const setHot = $("setHotkey");
+        const snip = $("snipNowBtn");
+        if (setMin) {
+          setMin.disabled = minimizeDisabled;
+          setMin.title = minimizeDisabled
+            ? (!desktop ? "当前为浏览器/远程模式，托盘最小化不可用" : (busy ? "正在读取或保存设置…" : "最小化到托盘"))
+            : "关闭窗口时缩到系统托盘";
+        }
+        if (setAuto) {
+          setAuto.disabled = autostartDisabled;
+          setAuto.title = autostartDisabled
+            ? (!desktop ? "当前为浏览器/远程模式，开机自启不可用" : (busy ? "正在读取或保存设置…" : "开机自启"))
+            : "登录电脑后自动启动";
+        }
+        if (setHot) {
+          setHot.disabled = hotkeyDisabled;
+          setHot.title = hotkeyDisabled
+            ? (!desktop ? "当前为浏览器/远程模式，全局快捷键不可用" : (busy ? "正在读取或保存设置…" : "没有可用的快捷键"))
+            : "截图识别全局快捷键";
+        }
+        if (snip) {
+          snip.disabled = snipDisabled;
+          snip.title = snipDisabled
+            ? (!desktop
+              ? "当前为浏览器/远程模式，截图识别不可用"
+              : (!state || !state.snip_available ? "桌面截图组件未就绪" : (snipBusy ? "正在准备截图…" : "正在保存设置…")))
+            : "拖动鼠标框选屏幕区域";
+        }
+        const rowMin = $("rowMinimize");
+        if (rowMin) rowMin.classList.toggle("is-disabled", minimizeDisabled);
+        const rowAuto = $("rowAutostart");
+        if (rowAuto) rowAuto.classList.toggle("is-disabled", autostartDisabled);
+        const rowHot = $("rowHotkey");
+        if (rowHot) rowHot.classList.toggle("is-disabled", hotkeyDisabled);
+      }
+
+      function renderDesktopState(raw, opts) {
+        const options = opts || {};
+        const state = normalizeDesktopState(raw);
+        desktopState = state;
+        applyVersion(state.version);
+        const desktop = state.desktop_mode;
+
+        setSwitch($("setMinimize"), state.minimize_to_tray);
+        setSwitch($("setAutostart"), state.autostart);
+        fillHotkeyOptions(state.hotkey_choices, state.hotkey);
+
+        const hotkeyWarn = $("hotkeyWarn");
+        if (hotkeyWarn) {
+          const msg = state.hotkey_message;
+          hotkeyWarn.textContent = msg || "";
+          hotkeyWarn.hidden = !msg;
+          hotkeyWarn.classList.toggle("ok", !!msg && state.hotkey_ok);
+        }
+
+        const note = $("desktopModeNote");
+        if (note) {
+          let text = "";
+          if (!desktop) {
+            text = "当前为浏览器/远程模式，托盘、全局快捷键和托盘最小化不可用；浏览器里可直接按 Ctrl+V 粘贴截图。";
+          } else if (!state.tray_ready && state.tray_message) {
+            text = state.tray_message;
+          }
+          note.textContent = text;
+          note.hidden = !text;
+          note.classList.toggle("warn", !!text);
+        }
+
+        const minDesc = $("minimizeDesc");
+        if (minDesc) {
+          minDesc.textContent = state.minimize_to_tray
+            ? "关闭窗口时缩到系统托盘，不打断正在进行的识别或核对。"
+            : "关闭主窗口将直接退出程序。";
+        }
+        const autoDesc = $("autostartDesc");
+        if (autoDesc) {
+          autoDesc.textContent = desktop
+            ? "登录电脑后自动启动，并最小化到托盘。"
+            : "仅桌面版可用；浏览器模式不能设置开机自启。";
+        }
+        const hint = $("snipNowHint");
+        if (hint) {
+          if (!desktop) hint.textContent = "桌面功能仅在桌面版可用；浏览器里可直接按 Ctrl+V 粘贴截图。";
+          else if (state.snip_available) hint.textContent = "点击后拖动鼠标框选屏幕区域，截图会自动进入工作台识别。";
+          else hint.textContent = "截图识别暂不可用；可直接按 Ctrl+V 粘贴截图，或稍后从托盘菜单重试。";
+        }
+
+        // 工作台顶部截图按钮：只在桌面模式显示；快捷键关闭时不显示 kbd。
+        const snipBtn = $("snipBtn");
+        if (snipBtn) {
+          snipBtn.hidden = !desktop;
+          const showKbd = desktop && !!state.hotkey && state.hotkey !== "off";
+          const kbd = $("snipKbd");
+          if (kbd) {
+            kbd.hidden = !showKbd;
+            if (showKbd) kbd.textContent = state.hotkey;
+          }
+          snipBtn.title = desktop
+            ? (state.snip_available ? ("截图识别" + (showKbd ? "（" + state.hotkey + "）" : "")) : "截图识别（桌面截图组件未就绪）")
+            : "截图识别只在桌面端可用";
+        }
+
+        syncSettingsControls();
+
+        if (desktop) startPendingPolling();
+        else stopPendingPolling();
+        if (options.toast) showToast(options.toast, options.toastType || "ok");
+      }
+
+      async function loadDesktopState(opts) {
+        const options = opts || {};
+        const showErrors = options.showErrors === true;
+        const mySeq = ++desktopLoadSeq;
+        settingsLoading = true;
+        syncSettingsControls();
+        try {
+          const resp = await apiFetch("api/desktop/state", { cache: "no-store" });
+          if (mySeq !== desktopLoadSeq) return desktopState;
+          if (resp.status === 403) {
+            const msg = await forbiddenMessage(resp);
+            if (mySeq !== desktopLoadSeq) return desktopState;
+            if (showErrors) {
+              showDesktopNote(msg);
+              expiredToastOnce(msg);
+            }
+            return null;
+          }
+          let data = null;
+          try { data = await resp.json(); } catch (_) { data = null; }
+          if (mySeq !== desktopLoadSeq) return desktopState;
+          if (!data || data.status === "error") {
+            const msg = (data && data.message) || "读取桌面设置失败。";
+            if (showErrors) {
+              showDesktopNote("无法读取桌面设置：" + msg);
+              showToast(msg, "err");
+            }
+            return null;
+          }
+          renderDesktopState(data);
+          return desktopState;
+        } catch (e) {
+          if (mySeq !== desktopLoadSeq) return desktopState;
+          const msg = "无法读取桌面设置：" + ((e && e.message) || "服务没有响应");
+          if (showErrors) {
+            showDesktopNote(msg);
+            showToast(msg, "err");
+          }
+          return null;
+        } finally {
+          if (mySeq === desktopLoadSeq) {
+            settingsLoading = false;
+            syncSettingsControls();
+          }
+        }
+      }
+
+      function openSettings() {
+        const modal = $("settingsModal");
+        if (!modal || !modal.hidden) return;
+        modal.hidden = false;
+        document.body.classList.add("modal-open");
+        settingsReturnFocus = document.activeElement;
+        if (!desktopState) showDesktopNote("正在读取桌面设置…");
+        syncSettingsControls();
+        const closeBtn = $("settingsClose");
+        if (closeBtn) {
+          try { closeBtn.focus(); } catch (_) {}
+        }
+        loadDesktopState({ showErrors: true });
+      }
+
+      function closeSettings() {
+        const modal = $("settingsModal");
+        if (!modal || modal.hidden) return;
+        modal.hidden = true;
+        if ($("lightbox").hidden) document.body.classList.remove("modal-open");
+        if (settingsReturnFocus && typeof settingsReturnFocus.focus === "function") {
+          try { settingsReturnFocus.focus(); } catch (_) {}
+        }
+        settingsReturnFocus = null;
+      }
+
+      // 保存一项设置：先乐观更新，失败按旧状态恢复；成功按后端返回的平铺 state 重渲染。
+      async function saveDesktopSetting(patch) {
+        if (settingsSaving || settingsLoading) return null;
+        if (!desktopState || !desktopState.desktop_mode) {
+          showToast("当前为浏览器/远程模式，桌面设置不可用。", "warn");
+          return null;
+        }
+        const previous = desktopState;
+        const has = (key) => Object.prototype.hasOwnProperty.call(patch, key);
+        settingsSaving = true;
+        syncSettingsControls();
+        const optimistic = Object.assign({}, previous);
+        if (has("minimize_to_tray")) optimistic.minimize_to_tray = !!patch.minimize_to_tray;
+        if (has("autostart")) optimistic.autostart = !!patch.autostart;
+        if (has("hotkey")) optimistic.hotkey = String(patch.hotkey);
+        renderDesktopState(optimistic);
+        try {
+          const data = await postJson("api/desktop/settings", patch);
+          const msg = data.message || "设置已保存。";
+          const suffix = (has("minimize_to_tray") && patch.minimize_to_tray === false)
+            ? "关闭主窗口将直接退出程序。"
+            : "";
+          renderDesktopState(data);
+          showToast(suffix ? (msg + " " + suffix) : msg, "ok");
+          return data;
+        } catch (e) {
+          if (previous) renderDesktopState(previous);
+          else syncSettingsControls();
+          const errData = e && e.data;
+          if (errData && (errData.hotkey_message || errData.hotkey_ok === false)) {
+            const warn = $("hotkeyWarn");
+            if (warn) {
+              warn.textContent = errData.hotkey_message || (e.message || "快捷键切换失败。");
+              warn.hidden = false;
+              warn.classList.remove("ok");
+            }
+          }
+          if (e && e.expired) expiredToastOnce(e.message);
+          else showToast((e && e.message) || "保存设置失败，请稍后再试。", "err");
+          return null;
+        } finally {
+          settingsSaving = false;
+          syncSettingsControls();
+        }
+      }
+
+      function onToggleMinimize() {
+        if (!desktopState || !desktopState.desktop_mode || settingsLoading || settingsSaving) return;
+        saveDesktopSetting({ minimize_to_tray: !desktopState.minimize_to_tray });
+      }
+
+      function onToggleAutostart() {
+        if (!desktopState || !desktopState.desktop_mode || settingsLoading || settingsSaving) return;
+        saveDesktopSetting({ autostart: !desktopState.autostart });
+      }
+
+      function onHotkeyChange() {
+        if (!desktopState || !desktopState.desktop_mode || settingsLoading || settingsSaving) return;
+        const sel = $("setHotkey");
+        const next = sel ? sel.value : "";
+        if (!next || next === desktopState.hotkey) return;
+        saveDesktopSetting({ hotkey: next });
+      }
+
+      function snipUnavailableMessage() {
+        if (!desktopState || !desktopState.desktop_mode) return "截图识别只在桌面端可用。";
+        return "截图识别只在桌面端可用；当前桌面截图组件未就绪，可稍后从托盘菜单重试。";
+      }
+
+      async function requestSnip(trigger) {
+        if (snipBusy) return;
+        if (!desktopState || !desktopState.desktop_mode || !desktopState.snip_available) {
+          showToast(snipUnavailableMessage(), "warn");
+          return;
+        }
+        snipBusy = true;
+        syncSettingsControls();
+        try {
+          const data = await postJson("api/desktop/snip", {});
+          if (data && data.status === "ok") {
+            if (!$("settingsModal").hidden) closeSettings();
+            showToast("拖动鼠标框选要识别的区域", "ok");
+          }
+        } catch (e) {
+          if (e && e.data && typeof e.data.desktop_mode === "boolean") {
+            try { renderDesktopState(e.data); } catch (_) {}
+          }
+          if (e && e.expired) expiredToastOnce(e.message);
+          else showToast("截图失败：" + ((e && e.message) || "请稍后再试"), "err");
+        } finally {
+          snipBusy = false;
+          syncSettingsControls();
+        }
+      }
+
+      // 待处理截图：轮询 /api/desktop/pending，拿到图后走现有「进入工作台→清旧结果→自动识别」流程。
+      function startPendingPolling() {
+        if (pendingTimer || pendingExpired) return;
+        pendingTimer = setInterval(() => { pollPending(); }, PENDING_POLL_MS);
+        pollPending();
+      }
+
+      function stopPendingPolling() {
+        if (pendingTimer) {
+          clearInterval(pendingTimer);
+          pendingTimer = null;
+        }
+      }
+
+      async function pendingItemToFile(item) {
+        const mime = String((item && item.mime) || "image/png");
+        const image = String((item && item.image) || "");
+        if (!image) throw new Error("截图数据为空");
+        let blob = null;
+        if (image.startsWith("data:")) {
+          const comma = image.indexOf(",");
+          if (comma < 0) throw new Error("截图数据格式不正确");
+          const head = image.slice(0, comma);
+          const payload = image.slice(comma + 1);
+          if (/;base64/i.test(head)) {
+            blob = new Blob([b64ToBytes(payload.replace(/\s+/g, ""))], { type: mime });
+          } else {
+            const resp = await fetch(image);
+            if (!resp.ok) throw new Error("截图数据读取失败");
+            blob = await resp.blob();
+          }
+        } else {
+          const resp = await fetch(image, { cache: "no-store" });
+          if (!resp.ok) throw new Error("截图数据读取失败");
+          blob = await resp.blob();
+        }
+        const type = String(blob.type || "").startsWith("image/") ? blob.type : mime;
+        const name = String((item && item.name) || "截图识别.png");
+        try {
+          return new File([blob], name, { type: type });
+        } catch (_) {
+          return new Blob([blob], { type: type });
+        }
+      }
+
+      async function deliverPending(item) {
+        let file = null;
+        try {
+          file = await pendingItemToFile(item);
+        } catch (e) {
+          showToast("截图加载失败：" + ((e && e.message) || "请重新截图。"), "err");
+          return false;
+        }
+        if (!$("settingsModal").hidden) closeSettings();
+        if (!$("lightbox").hidden) closeLightbox();
+        const ok = await enterWorkbenchAndLoad(file);
+        const dz = $("dropzone");
+        if (dz && typeof dz.scrollIntoView === "function") {
+          try { dz.scrollIntoView({ behavior: "smooth", block: "center" }); } catch (_) {}
+        }
+        return !!ok;
+      }
+
+      async function pollPending(opts) {
+        const options = opts || {};
+        if (pendingBusy || pendingExpired) return;
+        if (!options.force && (!desktopState || !desktopState.desktop_mode)) return;
+        pendingBusy = true;
+        try {
+          const resp = await apiFetch("api/desktop/pending", { cache: "no-store" });
+          if (resp.status === 403) {
+            pendingExpired = true;
+            stopPendingPolling();
+            expiredToastOnce(await forbiddenMessage(resp));
+            return;
+          }
+          if (!resp.ok) return;
+          let data = null;
+          try { data = await resp.json(); } catch (_) { data = null; }
+          if (!data || data.status !== "ok" || !data.item) return;
+          await deliverPending(data.item);
+        } catch (_) {
+          // 静默重试：网络抖动或服务重启期间不要每 1.5 秒弹一次 toast
+        } finally {
+          pendingBusy = false;
+        }
+      }
+
+      // 供桌面壳调用：打开设置 / 立即取待处理截图
+      window.iosmOpenSettings = openSettings;
+      window.iosmOnPending = function () { pollPending({ force: true }); };
+
+      window.addEventListener("beforeunload", () => {
+        stopPendingPolling();
+      });
 
       // ====================== 导出 ======================
       function stamp() {
@@ -2544,11 +3386,15 @@
           let resp = null;
           let data = {};
           try {
-            resp = await fetch("api/copy_to_ppt", {
+            resp = await apiFetch("api/copy_to_ppt", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify(body)
             });
+            if (resp.status === 403) {
+              expiredToastOnce(await forbiddenMessage(resp));
+              return;
+            }
             try { data = await resp.json(); } catch (_) {}
           } catch (_) { data = {}; }
           if (resp && resp.ok && data.status === "ok") {
@@ -2687,6 +3533,7 @@
           modelReady = data.engine === "ready";
           setModeAvailability(data);
           $("chemDrawBtn").hidden = data.windows === false;
+          if (data.version) applyVersion(data.version);
         } catch (_) {
           $("engineBadge").className = "engine-pill failed";
           $("engineText").textContent = "服务未连接";
@@ -2754,7 +3601,12 @@
         $("lightbox").addEventListener("click", closeLightbox);
         $("lightboxImg").addEventListener("click", (e) => e.stopPropagation());
         document.addEventListener("keydown", (e) => {
-          if (e.key === "Escape" && !$("lightbox").hidden) closeLightbox();
+          if (e.key !== "Escape") return;
+          if (!$("settingsModal").hidden) {
+            closeSettings();
+            return;
+          }
+          if (!$("lightbox").hidden) closeLightbox();
         });
         $("lightbox").addEventListener("wheel", (e) => {
           if ($("lightbox").hidden) return;
@@ -2789,6 +3641,44 @@
           if (currentView === "workbench") initKetcher();
         });
         window.addEventListener("hashchange", parseRoute);
+
+        // ---- 设置弹窗 / 桌面端按钮 ----
+        const openSettingsBtn = $("settingsBtnHome");
+        if (openSettingsBtn) openSettingsBtn.addEventListener("click", openSettings);
+        const openSettingsBtn2 = $("settingsBtnWorkbench");
+        if (openSettingsBtn2) openSettingsBtn2.addEventListener("click", openSettings);
+        const settingsCloseBtn = $("settingsClose");
+        if (settingsCloseBtn) settingsCloseBtn.addEventListener("click", closeSettings);
+        const settingsModal = $("settingsModal");
+        if (settingsModal) {
+          settingsModal.addEventListener("click", (e) => {
+            if (e.target === settingsModal) closeSettings();
+          });
+        }
+        const setMin = $("setMinimize");
+        if (setMin) {
+          setMin.addEventListener("click", (e) => {
+            e.stopPropagation();
+            onToggleMinimize();
+          });
+        }
+        const rowMin = $("rowMinimize");
+        if (rowMin) rowMin.addEventListener("click", onToggleMinimize);
+        const setAuto = $("setAutostart");
+        if (setAuto) {
+          setAuto.addEventListener("click", (e) => {
+            e.stopPropagation();
+            onToggleAutostart();
+          });
+        }
+        const rowAuto = $("rowAutostart");
+        if (rowAuto) rowAuto.addEventListener("click", onToggleAutostart);
+        const setHot = $("setHotkey");
+        if (setHot) setHot.addEventListener("change", onHotkeyChange);
+        const snipNow = $("snipNowBtn");
+        if (snipNow) snipNow.addEventListener("click", () => requestSnip("snipNowBtn"));
+        const snipBtn = $("snipBtn");
+        if (snipBtn) snipBtn.addEventListener("click", () => requestSnip("snipBtn"));
       }
 
       function init() {
@@ -2800,6 +3690,8 @@
         pollEngine();
         setInterval(pollEngine, 4000);
         checkChemAvailable();
+        // 桌面模式才会真正开始轮询待处理截图；浏览器/远程模式只读一次状态并禁用桌面控件。
+        loadDesktopState({ showErrors: false });
       }
 
       if (document.readyState === "loading") {

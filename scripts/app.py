@@ -19,18 +19,23 @@ os.environ.setdefault('TF_CPP_MIN_LOG_LEVEL', '2')
 
 import base64
 import concurrent.futures
+import glob
 import hashlib
+import ipaddress
 import json
 import math
 import queue
+import re
+import secrets
 import subprocess
 import tempfile
 import threading
 from collections import OrderedDict
+from urllib.parse import urlsplit
 
 import cv2
 import numpy as np
-from flask import Flask, jsonify, redirect, request, send_from_directory
+from flask import Flask, jsonify, redirect, request, send_from_directory, Response
 from rdkit import Chem, RDLogger, rdBase
 from rdkit.Chem import Descriptors, QED, rdMolDescriptors
 from rdkit.Chem.Draw import rdMolDraw2D
@@ -74,8 +79,46 @@ COLLECT_ENABLED = os.environ.get('IOSM_COLLECT', '1') != '0'
 COLLECT_DIR = os.path.join(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'data', 'collected')
 COLLECT_MAX_MB = int(os.environ.get('IOSM_COLLECT_MAX_MB', '2048') or 0)
+# JSONL（labels/samples/exports + 轮转文件）总量上限；超过时删最旧的轮转文件，
+# 活跃文件不删。默认 256MB，0 表示不限制（老行为）。
+COLLECT_JSONL_MAX_MB = int(os.environ.get('IOSM_COLLECT_JSONL_MAX_MB', '256') or 0)
 _collect_lock = threading.Lock()
 _collect_bytes = [None]     # 已存图片总字节，惰性统计（避免每次都遍历目录）
+
+
+def _collect_trim_jsonl():
+    """JSONL 总量封顶：只删轮转出来的旧文件（*.jsonl.<时间>），不删活跃文件。"""
+    if not COLLECT_JSONL_MAX_MB:
+        return
+    try:
+        names = os.listdir(COLLECT_DIR)
+    except OSError:
+        return
+    entries = []
+    total = 0
+    for n in names:
+        p = os.path.join(COLLECT_DIR, n)
+        try:
+            if not os.path.isfile(p) or '.jsonl' not in n:
+                continue
+            sz = os.path.getsize(p)
+            total += sz
+            if '.jsonl.' in n:          # 轮转文件
+                entries.append((os.path.getmtime(p), p, sz))
+        except OSError:
+            continue
+    limit = COLLECT_JSONL_MAX_MB * 1024 * 1024
+    if total <= limit:
+        return
+    entries.sort()                       # 最旧在前
+    for _, p, sz in entries:
+        if total <= limit:
+            break
+        try:
+            os.remove(p)
+            total -= sz
+        except OSError:
+            pass
 
 
 def _collect_append(name, obj):
@@ -85,15 +128,16 @@ def _collect_append(name, obj):
     try:
         os.makedirs(COLLECT_DIR, exist_ok=True)
         path = os.path.join(COLLECT_DIR, name)
-        # 单文件超过 50MB 轮转一次（保留数据，不覆盖）
-        try:
-            if os.path.getsize(path) > 50 * 1024 * 1024:
-                os.replace(path, path + '.' + time.strftime('%Y%m%d_%H%M%S'))
-        except OSError:
-            pass
         with _collect_lock:
+            # 单文件超过 50MB 轮转一次（保留数据，不覆盖）
+            try:
+                if os.path.getsize(path) > 50 * 1024 * 1024:
+                    os.replace(path, path + '.' + time.strftime('%Y%m%d_%H%M%S'))
+            except OSError:
+                pass
             with open(path, 'a', encoding='utf-8') as f:
                 f.write(json.dumps(obj, ensure_ascii=False) + '\n')
+            _collect_trim_jsonl()
     except Exception as e:
         print(f'[app] 数据留存写入失败（不影响识别）: {e}')
 
@@ -216,12 +260,134 @@ RDLogger.DisableLog('rdApp.*')
 import decimer_loader
 # 化学合理性与保守修复。只依赖 rdkit，同样不碰 TF。
 import chem_validate
+# 桌面端共享状态（stdlib；浏览器/云端模式下为空壳，不影响启动）
+import desktop_bridge
+import desktop_settings
 
 STATIC = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'static')
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # 项目根（含 test_images/）
 
 app = Flask(__name__)
 app.config['MAX_CONTENT_LENGTH'] = 20 * 1024 * 1024  # 截图 + base64 膨胀，20MB 兜底
+
+# ---- 版本号（根目录 VERSION 是唯一来源；读不到时回退）----
+try:
+    with open(os.path.join(PROJECT_ROOT, 'VERSION'), 'r', encoding='utf-8') as _vf:
+        APP_VERSION = _vf.read().strip() or '1.3.0'
+except OSError:
+    APP_VERSION = '1.3.0'
+
+# ---- 本地 / 服务器模式、来源校验与本地 token ----
+# 本地单机（浏览器直接开 app.py、或桌面壳）：只绑 127.0.0.1，允许的 Host 只有回环地址。
+# 服务器模式：显式设置 IOSM_PORT（Docker/云主机），允许的 Host 由 IOSM_ALLOWED_HOSTS 指定；
+# 未配置时只放行回环 + IP 字面量（覆盖公网 IP 访问与 SSH 隧道），域名访问必须显式配置。
+SERVER_MODE = bool(os.environ.get('IOSM_PORT', '').strip())
+ALLOWED_HOSTS = [h.strip().lower() for h in os.environ.get('IOSM_ALLOWED_HOSTS', '').split(',') if h.strip()]
+LOOPBACK_HOSTS = {'127.0.0.1', 'localhost', '::1'}
+# 本地模式随机 token：只注入本机页面，所有状态变更请求和截图待取接口都必须带。
+# 云端不启用（仍走原有口令 / OPEN 模式），避免破坏已有部署。
+LOCAL_TOKEN = '' if SERVER_MODE else secrets.token_urlsafe(32)
+LOCAL_TOKEN_HEADER = 'X-IOSM-Token'
+# 识别图上限：原始字节 & 解码后像素数（防压缩炸弹 / 2G 云主机被拖死）
+MAX_IMAGE_BYTES = max(1, int(os.environ.get('IOSM_MAX_IMAGE_MB', '12') or 12)) * 1024 * 1024
+MAX_IMAGE_PIXELS = max(1_000_000, int(os.environ.get('IOSM_MAX_IMAGE_PIXELS', '40000000') or 40000000))
+Image.MAX_IMAGE_PIXELS = MAX_IMAGE_PIXELS
+# 重导出端点并发上限（PNG / SVG / CDXML / 性质），公开模式像素上限更低
+_EXPORT_CONCURRENCY = max(1, int(os.environ.get('IOSM_EXPORT_CONCURRENCY', '2') or 2))
+_EXPORT_WAIT = float(os.environ.get('IOSM_EXPORT_WAIT', '5') or 5)
+_EXPORT_SEM = threading.Semaphore(_EXPORT_CONCURRENCY)
+PUBLIC_MAX_PX = max(800, int(os.environ.get('IOSM_PUBLIC_MAX_PX', '3000') or 3000))
+
+
+def _is_ip_literal(host):
+    try:
+        ipaddress.ip_address(host)
+        return True
+    except ValueError:
+        return False
+
+
+def _hostname_from_header():
+    """Host 头里的主机名（小写，去掉 IPv6 方括号）。非法/缺失返回空串。"""
+    raw = (request.headers.get('Host') or '').strip()
+    if not raw or '@' in raw or any(c in raw for c in ' \t\r\n/\\'):
+        return ''
+    try:
+        parsed = urlsplit('//' + raw)
+        host = (parsed.hostname or '').strip().lower().rstrip('.')
+    except ValueError:
+        return ''
+    return host
+
+
+def _host_ok():
+    """防 DNS rebinding：只接受本机回环 / 配置过的服务器 Host。"""
+    host = _hostname_from_header()
+    if not host:
+        return False
+    if SERVER_MODE:
+        if host in ALLOWED_HOSTS:
+            return True
+        if ALLOWED_HOSTS:
+            return False
+        return host in LOOPBACK_HOSTS or _is_ip_literal(host)
+    # 本地模式：额外拒绝代理改写的 Host 头
+    if request.headers.get('X-Forwarded-Host'):
+        return False
+    return host in LOOPBACK_HOSTS
+
+
+def _origin_ok():
+    """状态变更请求的浏览器来源校验：同源或非浏览器（curl/桌面壳无 Origin）。"""
+    if request.method not in ('POST', 'PUT', 'PATCH', 'DELETE'):
+        return True
+    host = (request.headers.get('Host') or '').strip().lower()
+    origin = (request.headers.get('Origin') or '').strip()
+    if origin:
+        try:
+            parsed = urlsplit(origin)
+        except ValueError:
+            return False
+        if parsed.scheme not in ('http', 'https') or not parsed.netloc:
+            return False
+        return parsed.netloc.lower() == host
+    # Origin 缺失（部分同源 GET/旧浏览器/命令行）：用 Fetch Metadata 兜底；
+    # 两者都没有时放行，本地仍有 token，云端仍有口令/限流。
+    site = (request.headers.get('Sec-Fetch-Site') or '').strip().lower()
+    return not site or site in ('same-origin', 'none')
+
+
+def _requires_local_token():
+    if SERVER_MODE:
+        return False
+    if request.method not in ('GET', 'HEAD', 'OPTIONS'):
+        return True
+    # 截图待取接口是本地敏感数据，GET 也必须带 token，避免被别的本地页面抢先取走
+    return request.path == '/api/desktop/pending'
+
+
+def _local_token_ok():
+    if SERVER_MODE:
+        return True
+    supplied = (request.headers.get(LOCAL_TOKEN_HEADER) or '').strip()
+    return bool(LOCAL_TOKEN) and secrets.compare_digest(supplied, LOCAL_TOKEN)
+
+
+def _local_request_ok():
+    """真正的本机桌面请求：回环来源、无代理头、本地模式、Host/Origin/token 全过。"""
+    if SERVER_MODE:
+        return False
+    remote = (request.remote_addr or '').strip()
+    if remote not in ('127.0.0.1', '::1', '::ffff:127.0.0.1'):
+        return False
+    if request.headers.get('X-Forwarded-For') or request.headers.get('X-Real-IP'):
+        return False
+    if not _host_ok():
+        return False
+    if _requires_local_token() and not _local_token_ok():
+        return False
+    return True
+
 
 # ---- 访问口令 / 公开模式 ----
 # 默认要口令（ACCESS_TOKEN 非空时）。服务器上如果要「所有人直接能开」：
@@ -241,10 +407,26 @@ _rate_hits = {}
 _rate_guard_lock = threading.Lock()
 
 
+def _trusted_proxy(remote):
+    """只有直连方是回环/私网（本机 Caddy、容器网络）时才信任 X-Forwarded-For。"""
+    remote = (remote or '').strip()
+    if remote in ('127.0.0.1', '::1', '::ffff:127.0.0.1'):
+        return True
+    try:
+        ip = ipaddress.ip_address(remote)
+        return ip.is_loopback or ip.is_private
+    except ValueError:
+        return False
+
+
 def _client_ip():
-    # Caddy 反代会把真实来源放在 X-Forwarded-For，取第一个
+    # Caddy 反代会把真实来源放在 X-Forwarded-For，取第一个。**仅当直连方是可信代理**
+    # 时采用；公网客户端自己伪造的 XFF 一律忽略，避免绕过限流。
+    remote = request.remote_addr or '?'
     fwd = request.headers.get('X-Forwarded-For', '')
-    return (fwd.split(',')[0].strip() or request.remote_addr or '?') if fwd else (request.remote_addr or '?')
+    if fwd and _trusted_proxy(remote):
+        return fwd.split(',')[0].strip() or remote
+    return remote
 
 
 def _rate_guard():
@@ -258,7 +440,7 @@ def _rate_guard():
         if len(hits) >= _RATE_MAX:
             _rate_hits[ip] = hits
             return jsonify({'status': 'error',
-                            'message': '你这一段时间提交得太多了（限 %d 张 / %d 分钟），'
+                            'message': '你这一段时间请求得太多了（限 %d 次 / %d 分钟），'
                                        '过一会儿再试。' % (_RATE_MAX, int(_RATE_WINDOW // 60))}), 429
         hits.append(now)
         _rate_hits[ip] = hits
@@ -269,8 +451,25 @@ def _rate_guard():
     return None
 
 
+def _forbidden(message='请求来源不被允许。'):
+    return (message + '\n', 403, {'Content-Type': 'text/plain; charset=utf-8'})
+
+
 @app.before_request
-def _require_token():
+def _guard_request():
+    """第一道闸：Host 白名单 → Origin/Fetch-Metadata → 本地 token 或云端口令。
+
+    Host/Origin 校验独立于口令：本地默认无口令，但恶意网页仍可通过 DNS rebinding
+    访问 127.0.0.1；云端公开模式同样需要挡住跨站请求。
+    """
+    if not _host_ok():
+        return _forbidden('不允许的访问地址（Host 校验失败）。')
+    if not _origin_ok():
+        return _forbidden('不允许的跨站请求来源（Origin 校验失败）。')
+    if not SERVER_MODE:
+        if _requires_local_token() and not _local_token_ok():
+            return _forbidden('需要有效的本地访问令牌，请刷新本机页面后重试。')
+        return None
     if OPEN_MODE:
         return None
     if not ACCESS_TOKEN:
@@ -282,15 +481,29 @@ def _require_token():
     # 不含任何用户数据；拦掉它会让容器永远 unhealthy。
     if request.path == '/api/status':
         return None
-    if request.cookies.get(_AUTH_COOKIE) == ACCESS_TOKEN:
+    supplied = request.cookies.get(_AUTH_COOKIE) or ''
+    if supplied and secrets.compare_digest(str(supplied), ACCESS_TOKEN):
         return None
-    if request.args.get('k') == ACCESS_TOKEN:
+    supplied = str(request.args.get('k') or '')
+    if supplied and secrets.compare_digest(supplied, ACCESS_TOKEN):
         resp = redirect(request.path)
         resp.set_cookie(_AUTH_COOKIE, ACCESS_TOKEN, max_age=30 * 24 * 3600,
-                        httponly=True, samesite='Lax')
+                        httponly=True, samesite='Lax', secure=request.is_secure)
         return resp
     return ('需要访问口令：请在地址后面加 ?k=你的口令。', 403,
             {'Content-Type': 'text/plain; charset=utf-8'})
+
+
+@app.after_request
+def _add_security_headers(resp):
+    """低成本安全响应头。完整 CSP 暂缓：index.html 有内联脚本、Ketcher 需要
+    WASM 与 module worker，需单独测试 nonce/hash 后再上。"""
+    resp.headers.setdefault('X-Frame-Options', 'DENY')
+    resp.headers.setdefault('Content-Security-Policy', "frame-ancestors 'none'")
+    resp.headers.setdefault('X-Content-Type-Options', 'nosniff')
+    resp.headers.setdefault('Referrer-Policy', 'no-referrer')
+    resp.headers.setdefault('Permissions-Policy', 'camera=(), microphone=(), geolocation=()')
+    return resp
 
 # ---- DECIMER 懒加载状态机 ----
 # 'unloaded' -> 'loading' -> 'ready' / 'failed'；/api/status 轮询此状态给前端徽章
@@ -846,7 +1059,19 @@ def _xml_escape(s):
 
 @app.route('/')
 def index():
-    return send_from_directory(STATIC, 'index.html')
+    """首页：本地模式把随机 token 注入 meta（页面所有 POST 都要带它）。"""
+    try:
+        with open(os.path.join(STATIC, 'index.html'), 'r', encoding='utf-8') as f:
+            html = f.read()
+        # 只替换 meta 中的占位符：全文替换会连页面脚本里的字面量守卫一起改掉，
+        # 导致 localToken() 恒返回空、所有 POST 403（2026-12-28 实测踩坑）。
+        placeholder = '<meta name="iosm-token" content="__IOSM_TOKEN__">'
+        html = html.replace(placeholder, '<meta name="iosm-token" content="%s">' % LOCAL_TOKEN, 1)
+        resp = Response(html, mimetype='text/html; charset=utf-8')
+        resp.headers['Cache-Control'] = 'no-store'
+        return resp
+    except OSError:
+        return send_from_directory(STATIC, 'index.html')
 
 
 @app.route('/api/status')
@@ -863,7 +1088,8 @@ def api_status():
                     'platform': sys.platform,
                     'windows': sys.platform == 'win32',
                     'workers': _WORKERS,
-                    'variants': len(VARIANTS)})
+                    'variants': len(VARIANTS),
+                    'version': APP_VERSION})
 
 
 @app.route('/autotest_image')
@@ -1455,8 +1681,19 @@ def _merge_mos_into_result(result, mos, warnings):
                         '请对照原图核对；可点下方「换成 MolScribe 的结构」看看另一个结果。')
 
 
+def _safe_error(prefix, exc, public_prefix=None):
+    """本地保留异常细节，公开模式只回通用文案（细节只写日志）。"""
+    if OPEN_MODE:
+        print(f'[app] {prefix}: {exc}')
+        return (public_prefix or (prefix + '，请稍后重试。'))
+    return f'{prefix}：{exc}'
+
+
 def _recognize_impl():
     t_start = time.time()
+    rate = _rate_guard()
+    if rate is not None:
+        return rate
     data = request.get_json(silent=True) or {}
     image_b64 = (data.get('image_b64') or '').strip()
     if not image_b64:
@@ -1475,6 +1712,10 @@ def _recognize_impl():
         raw = base64.b64decode(image_b64)
     except Exception:
         return jsonify({'status': 'error', 'message': '图片解码失败，请重新截图粘贴。'}), 400
+    if len(raw) > MAX_IMAGE_BYTES:
+        return jsonify({'status': 'error',
+                        'message': '图片太大了（上限 %d MB），请裁剪或压缩后再试。'
+                                   % (MAX_IMAGE_BYTES // (1024 * 1024))}), 413
 
     # 同图缓存命中（引擎就绪才有意义）。key 里带 mode：同一张图不同模式的
     # 结果不一样，不能互相顶掉。sha256 本身只代表图片，数据留存仍用它。
@@ -1495,7 +1736,12 @@ def _recognize_impl():
     # 统一转 RGB（去 CMYK/透明通道/EXIF 干扰）。**先开图**：快速模式不需要加载
     # DECIMER（TF 冷启动 35 秒），不能让"只跑 MolScribe"也白等 TF。
     try:
-        img = Image.open(BytesIO(raw)).convert('RGB')
+        im = Image.open(BytesIO(raw))
+        if im.width * im.height > MAX_IMAGE_PIXELS:
+            return jsonify({'status': 'error',
+                            'message': '图片像素太多（上限 %d 万像素），请裁剪或缩小后再试。'
+                                       % (MAX_IMAGE_PIXELS // 10000)}), 413
+        img = im.convert('RGB')
     except Exception:
         return jsonify({'status': 'error',
                         'message': '图片格式无法识别，请粘贴 PNG/JPG 截图。'}), 400
@@ -1508,8 +1754,9 @@ def _recognize_impl():
 
     ok, err = _load_decimer()
     if not ok:
-        return jsonify({'status': 'error',
-                        'message': '识别引擎加载失败，请查看启动窗口的报错信息：' + err})
+        msg = '识别引擎加载失败，请稍后重试。' if OPEN_MODE else (
+            '识别引擎加载失败，请查看启动窗口的报错信息：' + str(err))
+        return jsonify({'status': 'error', 'message': msg})
 
     warnings = []
     # 标准模式：DECIMER 与 MolScribe **并发**跑（MOS 正常 0.5–1s，不会拖慢 DECIMER）
@@ -1534,7 +1781,8 @@ def _recognize_impl():
     except BlankImageError as e:
         return jsonify({'status': 'error', 'message': str(e)}), 200
     except Exception as e:
-        return jsonify({'status': 'error', 'message': f'识别过程出错：{e}'}), 200
+        return jsonify({'status': 'error',
+                        'message': _safe_error('识别过程出错', e, '识别过程出错，请稍后重试。')}), 200
 
     raw_smiles = best['smiles']
     if not raw_smiles:
@@ -1688,12 +1936,21 @@ def api_confirm():
     if not COLLECT_ENABLED:
         return jsonify({'status': 'ok', 'collect': False, 'verdict': 'ok'})
     data = request.get_json(silent=True) or {}
-    smiles = (data.get('smiles') or '').strip()
+    smiles = str(data.get('smiles') or '').strip()
     if not smiles:
         return jsonify({'status': 'error', 'message': '结构为空'}), 400
-    req = (data.get('verdict') or 'ok').strip().lower()
-    raw = (data.get('raw_smiles') or '').strip()
-    canon = chem_validate.canonical(smiles) or smiles
+    if len(smiles) > 2000:
+        return jsonify({'status': 'error', 'message': '结构过大（SMILES 超过 2000 字符），无法记录。'}), 400
+    req = str(data.get('verdict') or 'ok').strip().lower()
+    raw = str(data.get('raw_smiles') or '').strip()
+    if len(raw) > 2000:
+        raw = raw[:2000]
+    sha = str(data.get('sha256') or '').strip().lower()
+    if sha and not re.fullmatch(r'[0-9a-f]{64}', sha):
+        return jsonify({'status': 'error', 'message': '图片摘要格式不正确。'}), 400
+    canon = chem_validate.canonical(smiles)
+    if not canon:
+        return jsonify({'status': 'error', 'message': 'SMILES 无法解析，不能确认。'}), 400
     edited = None
     if req == 'wrong':
         verdict = 'wrong'
@@ -1704,7 +1961,7 @@ def api_confirm():
     _collect_append('labels.jsonl', {
         'ts': int(time.time()),
         'time': time.strftime('%Y-%m-%d %H:%M:%S'),
-        'sha256': str(data.get('sha256') or '').strip().lower()[:64],
+        'sha256': sha,
         'verdict': verdict,
         'edited': edited,
         'smiles': canon,
@@ -1717,28 +1974,64 @@ def api_confirm():
 def api_molfile():
     """SMILES -> molfile V2000（ChemDraw / JSME 兜底用）。"""
     data = request.get_json(silent=True) or {}
-    smiles = (data.get('smiles') or '').strip()
+    smiles = str(data.get('smiles') or '').strip()
     if not smiles:
         return jsonify({'status': 'error', 'message': 'SMILES 为空。'}), 400
+    if len(smiles) > 2000:
+        return jsonify({'status': 'error', 'message': 'SMILES 过长（上限 2000 字符）。'}), 400
     mol = Chem.MolFromSmiles(smiles)
     if mol is None:
         return jsonify({'status': 'error', 'message': 'SMILES 无法解析。'}), 400
     try:
         mf = Chem.MolToMolBlock(mol)
     except Exception as e:
-        return jsonify({'status': 'error', 'message': f'molfile 生成失败: {e}'}), 500
+        return jsonify({'status': 'error',
+                        'message': _safe_error('molfile 生成失败', e, 'molfile 生成失败，请稍后重试。')}), 500
     return jsonify({'status': 'ok', 'molfile': mf})
+
+
+def _mol_input_error(data):
+    """结构输入的长度/类型校验；返回错误文案或 None。"""
+    if not isinstance(data, dict):
+        return '请求格式不正确。'
+    mf = data.get('molfile')
+    if isinstance(mf, str) and mf.strip():
+        if len(mf) > 5 * 1024 * 1024:
+            return 'molfile 过大（上限 5MB）。'
+        return None
+    smi = data.get('smiles')
+    if isinstance(smi, str) and smi.strip() and len(smi.strip()) > 2000:
+        return 'SMILES 过长（上限 2000 字符）。'
+    return None
+
+
+def _clean_title(value):
+    """CDXML 标题：剥掉 XML 1.0 非法控制字符并截断，避免写出打不开的 XML。"""
+    s = str(value or 'structure')
+    s = ''.join(ch if (ch >= ' ' and ch != '\x7f') else ' ' for ch in s)
+    s = ' '.join(s.split())
+    return s[:120] or 'structure'
+
+
+def _export_acquire():
+    return _EXPORT_SEM.acquire(timeout=_EXPORT_WAIT)
+
+
+def _export_release():
+    _EXPORT_SEM.release()
 
 
 @app.route('/api/render', methods=['POST'])
 def api_render():
     """SMILES 或 molfile -> SVG（导出用，尺寸更大）。"""
+    rate = _rate_guard()
+    if rate is not None:
+        return rate
     data = request.get_json(silent=True) or {}
-    mol = None
-    if data.get('molfile'):
-        mol = Chem.MolFromMolBlock(data['molfile'])
-    elif data.get('smiles'):
-        mol = Chem.MolFromSmiles(data['smiles'].strip())
+    err = _mol_input_error(data)
+    if err:
+        return jsonify({'status': 'error', 'message': err}), 400
+    mol = _mol_from_request(data)
     if mol is None:
         return jsonify({'status': 'error', 'message': '结构无法解析。'}), 400
     try:
@@ -1746,19 +2039,37 @@ def api_render():
         h = int(data.get('h', 640))
     except (TypeError, ValueError):
         w, h = 800, 640
-    # 夹到合理范围：SVG 的尺寸直接决定绘制工作量，前端传个 100000 进来
-    # 会在这台机器上白算一张巨大的图（本应用只有前端会调，属于防御性夹取）
-    w = max(80, min(4000, w))
-    h = max(80, min(4000, h))
-    return jsonify({'status': 'ok', 'svg': _make_svg(mol, w, h)})
+    # 夹到合理范围：SVG 的尺寸直接决定绘制工作量；公开模式再压上限
+    side = 3000 if OPEN_MODE else 4000
+    w = max(80, min(side, w))
+    h = max(80, min(side, h))
+    if not _export_acquire():
+        return jsonify({'status': 'error', 'message': '当前导出任务较多，请稍后再试。'}), 503
+    try:
+        svg = _make_svg(mol, w, h)
+    except Exception as e:
+        return jsonify({'status': 'error',
+                        'message': _safe_error('SVG 生成失败', e, 'SVG 生成失败，请稍后重试。')}), 500
+    finally:
+        _export_release()
+    return jsonify({'status': 'ok', 'svg': svg})
 
 
 def _mol_from_request(data):
     """从请求里取结构：molfile 优先（带着画板上的坐标/立体键），其次 SMILES。"""
-    if data.get('molfile'):
-        return Chem.MolFromMolBlock(data['molfile'])
-    if data.get('smiles'):
-        return Chem.MolFromSmiles(data['smiles'].strip())
+    if not isinstance(data, dict):
+        return None
+    mf = data.get('molfile')
+    if isinstance(mf, str) and mf.strip():
+        if len(mf) > 5 * 1024 * 1024:
+            return None
+        return Chem.MolFromMolBlock(mf)
+    smi = data.get('smiles')
+    if isinstance(smi, str) and smi.strip():
+        smi = smi.strip()
+        if len(smi) > 2000:
+            return None
+        return Chem.MolFromSmiles(smi)
     return None
 
 
@@ -1769,12 +2080,18 @@ def api_png():
     为什么要服务端出图：浏览器里把 SVG 画到 canvas 再导 PNG，拿不到物理尺寸，
     插进 Word 会被按 96dpi 排成一页宽。这里由 RDKit(Cairo) 直接按目标像素渲染。
     """
+    rate = _rate_guard()
+    if rate is not None:
+        return rate
     data = request.get_json(silent=True) or {}
+    err = _mol_input_error(data)
+    if err:
+        return jsonify({'status': 'error', 'message': err}), 400
     mol = _mol_from_request(data)
     if mol is None:
         return jsonify({'status': 'error', 'message': '结构无法解析。'}), 400
 
-    preset_name = (data.get('preset') or 'preview').strip()
+    preset_name = str(data.get('preset') or 'preview').strip()
     preset = PNG_PRESETS.get(preset_name)
     if preset is None:
         return jsonify({'status': 'error',
@@ -1788,13 +2105,19 @@ def api_png():
     else:
         px_w = int(preset['px_w'])
         w_mm = round(px_w / dpi * 25.4, 1)
-    px_w = max(80, min(6000, px_w))
-    px_h = max(60, min(6000, round(px_w / PNG_ASPECT)))
+    max_px = PUBLIC_MAX_PX if OPEN_MODE else 6000
+    px_w = max(80, min(max_px, px_w))
+    px_h = max(60, min(max_px, round(px_w / PNG_ASPECT)))
 
+    if not _export_acquire():
+        return jsonify({'status': 'error', 'message': '当前导出任务较多，请稍后再试。'}), 503
     try:
         png = _make_png(mol, px_w, px_h, dpi)
     except Exception as e:
-        return jsonify({'status': 'error', 'message': 'PNG 生成失败：%s' % e}), 500
+        return jsonify({'status': 'error',
+                        'message': _safe_error('PNG 生成失败', e, 'PNG 生成失败，请稍后重试。')}), 500
+    finally:
+        _export_release()
 
     _log_export('png', data)
     return jsonify({'status': 'ok',
@@ -1811,17 +2134,40 @@ def api_cdxml():
     生成结果由 scripts/verify_cdxml.py 用 ChemDraw 做过往返校验
     （打开 -> 另存 mol -> 与 RDKit 规范化 SMILES 逐字符比对，8/8 通过）。
     """
+    rate = _rate_guard()
+    if rate is not None:
+        return rate
     data = request.get_json(silent=True) or {}
+    err = _mol_input_error(data)
+    if err:
+        return jsonify({'status': 'error', 'message': err}), 400
     mol = _mol_from_request(data)
     if mol is None:
         return jsonify({'status': 'error', 'message': '结构无法解析。'}), 400
+    if not _export_acquire():
+        return jsonify({'status': 'error', 'message': '当前导出任务较多，请稍后再试。'}), 503
     try:
-        text = mol_to_cdxml(mol, title=data.get('title') or 'structure')
+        text = mol_to_cdxml(mol, title=_clean_title(data.get('title')))
     except Exception as e:
-        return jsonify({'status': 'error', 'message': 'CDXML 生成失败：%s' % e}), 500
+        return jsonify({'status': 'error',
+                        'message': _safe_error('CDXML 生成失败', e, 'CDXML 生成失败，请稍后重试。')}), 500
+    finally:
+        _export_release()
     _log_export('cdxml', data)
     return jsonify({'status': 'ok', 'cdxml': text,
                     'bytes': len(text.encode('utf-8'))})
+
+
+def _cleanup_old_temp(max_age=24 * 3600):
+    """清理超过 24 小时的 iosm 临时 cdxml（生成物 + 复制 PPT 用），避免 Temp 堆积。"""
+    now = time.time()
+    for pat in ('iosm_structure_*.cdxml', 'iosm_ppt_*.cdxml'):
+        for p in glob.glob(os.path.join(tempfile.gettempdir(), pat)):
+            try:
+                if now - os.path.getmtime(p) > max_age:
+                    os.remove(p)
+            except OSError:
+                pass
 
 
 @app.route('/api/open_in_chemdraw', methods=['POST'])
@@ -1834,25 +2180,37 @@ def api_open_in_chemdraw():
     if sys.platform != 'win32':
         return jsonify({'status': 'error',
                         'message': '「用 ChemDraw 打开」只在 Windows 上可用。'}), 400
+    # 只能由本机页面触发：否则云端/隧道访问者也能让服务器打开文件/弹 ChemDraw。
+    if not _local_request_ok():
+        return jsonify({'status': 'error',
+                        'message': '「用 ChemDraw 打开」仅支持在本机桌面版/本机浏览器中使用。'}), 403
     data = request.get_json(silent=True) or {}
+    err = _mol_input_error(data)
+    if err:
+        return jsonify({'status': 'error', 'message': err}), 400
     mol = _mol_from_request(data)
     if mol is None:
         return jsonify({'status': 'error', 'message': '结构无法解析。'}), 400
     try:
         text = mol_to_cdxml(mol, title='structure')
     except Exception as e:
-        return jsonify({'status': 'error', 'message': 'CDXML 生成失败：%s' % e}), 500
+        return jsonify({'status': 'error',
+                        'message': _safe_error('CDXML 生成失败', e, 'CDXML 生成失败，请稍后重试。')}), 500
 
     # 临时文件写系统 Temp（路径是 ASCII，ChemDraw 读中文路径偶发问题；也避免往项目
-    # 目录里扔垃圾）。带时间戳而不是固定名：连着打开两个结构时，固定名会在
-    # ChemDraw 正开着上一个文件的情况下把它覆盖掉，ChemDraw 那边就成了"文件被外部修改"。
-    path = os.path.join(tempfile.gettempdir(),
-                        'iosm_structure_%s.cdxml' % time.strftime('%H%M%S'))
+    # 目录里扔垃圾）。用 mkstemp 随机名，避免「连着打开两个结构」互相覆盖，也避免
+    # 被别的程序猜中文件名。旧文件在下次打开时顺带清理。
+    _cleanup_old_temp()
+    fd, path = tempfile.mkstemp(prefix='iosm_structure_', suffix='.cdxml')
     try:
-        with open(path, 'w', encoding='utf-8') as f:
+        with os.fdopen(fd, 'w', encoding='utf-8') as f:
             f.write(text)
         os.startfile(path)          # noqa: S606 - 本地单机应用，打开自己的临时文件
     except Exception as e:
+        try:
+            os.remove(path)
+        except OSError:
+            pass
         return jsonify({'status': 'error',
                         'message': '打不开 ChemDraw（.cdxml 可能没有关联程序）：%s' % e}), 500
     _log_export('chemdraw', data)
@@ -1864,8 +2222,27 @@ def _ppt_copy_unavailable(reason, message):
     return jsonify({'status': 'unavailable', 'reason': reason, 'message': message})
 
 
+_PPT_LOCK = threading.Lock()
+_PPT_LAST_END = [0.0]
+
+
 @app.route('/api/copy_to_ppt', methods=['POST'])
 def api_copy_to_ppt():
+    """单飞 + 冷却包装：ChemDraw COM 启动要 10-30 秒，并发两次会把机器和剪贴板搅乱。"""
+    if not _PPT_LOCK.acquire(blocking=False):
+        return jsonify({'status': 'error',
+                        'message': '上一次复制还没完成，请等几秒再试。'}), 429
+    try:
+        if time.time() - _PPT_LAST_END[0] < 2.0:
+            return jsonify({'status': 'error',
+                            'message': '操作太快了，请等一两秒再试。'}), 429
+        return _copy_to_ppt_impl()
+    finally:
+        _PPT_LAST_END[0] = time.time()
+        _PPT_LOCK.release()
+
+
+def _copy_to_ppt_impl():
     """把结构式以 ChemDraw 原生对象写入本机 Windows 剪贴板，供 PPT 直接粘贴。
 
     这是本机桌面功能：只有在 Windows 本机用 127.0.0.1 打开时才可用。
@@ -1878,18 +2255,19 @@ def api_copy_to_ppt():
         return _ppt_copy_unavailable('disabled', '本机已关闭直接复制到 PPT 的功能，改用图片方式。')
     if sys.platform != 'win32':
         return _ppt_copy_unavailable('not_windows', '当前服务不在 Windows 上，不能写入你电脑的剪贴板，改用图片方式。')
-    remote = (request.remote_addr or '').strip()
-    if (remote not in ('127.0.0.1', '::1')
-            or request.headers.get('X-Forwarded-For')
-            or request.headers.get('X-Real-IP')):
+    if not _local_request_ok():
         return _ppt_copy_unavailable('not_local', '只有在这台 Windows 电脑上用本机地址打开页面，才能直接复制可编辑结构式。')
+    err = _mol_input_error(data)
+    if err:
+        return jsonify({'status': 'error', 'message': err}), 400
     mol = _mol_from_request(data)
     if mol is None:
         return jsonify({'status': 'error', 'message': '结构无法解析。'}), 400
     try:
         text = mol_to_cdxml(mol, title='structure')
     except Exception as e:
-        return jsonify({'status': 'error', 'message': 'CDXML 生成失败：%s' % e}), 500
+        return jsonify({'status': 'error',
+                        'message': _safe_error('CDXML 生成失败', e, 'CDXML 生成失败，请稍后重试。')}), 500
 
     script = os.path.join(PROJECT_ROOT, 'scripts', 'copy_to_ppt.ps1')
     if not os.path.isfile(script):
@@ -1899,6 +2277,7 @@ def api_copy_to_ppt():
     if not os.path.isfile(ps):
         ps = 'powershell.exe'
 
+    _cleanup_old_temp()
     path = None
     try:
         with tempfile.NamedTemporaryFile('w', encoding='utf-8', suffix='.cdxml',
@@ -2021,30 +2400,176 @@ def api_chem_available():
 @app.route('/api/chem/props', methods=['POST'])
 def api_chem_props():
     """当前结构 -> 分子性质（分子式/MW/精确质量/logP/TPSA/QED…）。"""
+    rate = _rate_guard()
+    if rate is not None:
+        return rate
     data = request.get_json(silent=True) or {}
+    err = _mol_input_error(data)
+    if err:
+        return jsonify({'status': 'error', 'message': err}), 400
     mol = _mol_from_request(data)
     if mol is None:
         return jsonify({'status': 'error', 'message': '结构无法解析。'}), 400
-    if _dsh_chem_ready():
-        try:
-            # 交给他的是**规范化 SMILES**：他有自己的 RDKit 版本，坐标/立体在文本里更稳
-            res = _call_dsh_chem('props', {'smiles': Chem.MolToSmiles(mol)})
-            if res.get('ok'):
-                return jsonify({'status': 'ok', 'props': res.get('data'),
-                                'evidence': res.get('evidence'),
-                                'elapsed': res.get('_elapsed'), 'engine': 'dsh-chem'})
-        except Exception:
-            # 他的本机插件没装好/超时/报错都不能让性质计算整块消失，落回应用自己的 RDKit。
-            pass
-    t0 = time.time()
+    if not _export_acquire():
+        return jsonify({'status': 'error', 'message': '当前计算任务较多，请稍后再试。'}), 503
     try:
-        props = _local_mol_props(mol)
-    except Exception as e:
-        return jsonify({'status': 'error', 'message': 'RDKit 计算分子性质失败：%s' % e}), 500
+        if _dsh_chem_ready():
+            try:
+                # 交给他的是**规范化 SMILES**：他有自己的 RDKit 版本，坐标/立体在文本里更稳
+                res = _call_dsh_chem('props', {'smiles': Chem.MolToSmiles(mol)})
+                if res.get('ok'):
+                    return jsonify({'status': 'ok', 'props': res.get('data'),
+                                    'evidence': res.get('evidence'),
+                                    'elapsed': res.get('_elapsed'), 'engine': 'dsh-chem'})
+            except Exception:
+                # 他的本机插件没装好/超时/报错都不能让性质计算整块消失，落回应用自己的 RDKit。
+                pass
+        t0 = time.time()
+        try:
+            props = _local_mol_props(mol)
+        except Exception as e:
+            return jsonify({'status': 'error',
+                            'message': _safe_error('RDKit 计算分子性质失败', e,
+                                                   '计算分子性质失败，请稍后重试。')}), 500
+    finally:
+        _export_release()
     return jsonify({'status': 'ok', 'props': props,
                     'evidence': {'rdkit': rdBase.rdkitVersion,
                                  'definition': 'RDKit descriptors (Crippen logP, TPSA, QED)'},
                     'elapsed': round(time.time() - t0, 2), 'engine': 'rdkit'})
+
+
+# ---------------------------------------------------------------------------
+# 桌面端桥接：托盘/自启/快捷键/截图（只在「本机 + 桌面壳」下生效）
+# ---------------------------------------------------------------------------
+def _desktop_state_payload(local=None):
+    """汇总桌面状态；非桌面/远程只返回安全的最小字段。"""
+    if local is None:
+        local = _local_request_ok()
+    snap = desktop_bridge.snapshot()
+    settings = desktop_settings.load_settings()
+    desktop_mode = bool(local and snap.get('desktop_mode'))
+    autostart = False
+    if local:
+        try:
+            autostart = bool(desktop_settings.is_autostart_enabled())
+        except Exception:
+            autostart = False
+    payload = {
+        'desktop_mode': desktop_mode,
+        'tray_ready': bool(desktop_mode and snap.get('tray_ready')),
+        'tray_message': str(snap.get('tray_message') or '') if local else '',
+        'snip_available': bool(desktop_mode and snap.get('snip_available')),
+        'hotkey': str(snap.get('hotkey') or settings.get('hotkey') or ''),
+        'hotkey_ok': bool(snap.get('hotkey_ok', True)) if desktop_mode else True,
+        'hotkey_message': str(snap.get('hotkey_message') or '') if desktop_mode else '',
+        'hotkey_choices': list(snap.get('hotkey_choices') or desktop_settings.HOTKEY_CHOICES),
+        'minimize_to_tray': bool(settings.get('minimize_to_tray', True)),
+        'autostart': autostart,
+        'version': APP_VERSION,
+    }
+    return payload
+
+
+def _desktop_error(message):
+    payload = _desktop_state_payload()
+    payload.update({'status': 'error', 'message': message})
+    return jsonify(payload)
+
+
+def _desktop_local_guard():
+    """桌面设置/截图只允许本机桌面壳调用（本地 token + 回环来源已由 before_request 校验）。"""
+    if not _local_request_ok():
+        return jsonify({'status': 'error', 'message': '桌面功能仅限本机使用。'}), 403
+    if not desktop_bridge.is_desktop_mode():
+        payload = _desktop_state_payload(local=True)
+        payload.update({'status': 'error',
+                        'message': '当前不是桌面端运行，桌面功能不可用；请从桌面快捷方式启动。'})
+        return jsonify(payload), 200
+    return None
+
+
+@app.route('/api/desktop/state')
+def api_desktop_state():
+    payload = _desktop_state_payload()
+    payload['status'] = 'ok'
+    return jsonify(payload)
+
+
+@app.route('/api/desktop/settings', methods=['POST'])
+def api_desktop_settings():
+    guard = _desktop_local_guard()
+    if guard is not None:
+        return guard
+    data = request.get_json(silent=True) or {}
+    if not isinstance(data, dict):
+        return jsonify({'status': 'error', 'message': '请求格式不正确。'}), 400
+    current = desktop_settings.load_settings()
+
+    # 先校验全部字段，避免改了一半才发现非法值
+    if 'minimize_to_tray' in data and not isinstance(data['minimize_to_tray'], bool):
+        return jsonify({'status': 'error', 'message': '最小化到托盘必须是开关值。'}), 400
+    if 'autostart' in data and not isinstance(data['autostart'], bool):
+        return jsonify({'status': 'error', 'message': '开机自启必须是开关值。'}), 400
+    hotkey = None
+    if 'hotkey' in data:
+        hotkey = str(data.get('hotkey') or '')
+        if hotkey not in desktop_settings.HOTKEYS:
+            return jsonify({'status': 'error', 'message': '不支持的快捷键。'}), 400
+
+    messages = []
+    # 开机自启是注册表副作用；失败就原样返回当前状态，不让前端假装成功
+    if 'autostart' in data:
+        ok, msg, _ = desktop_settings.set_autostart(data['autostart'])
+        if not ok:
+            return _desktop_error(msg)
+        if msg:
+            messages.append(msg)
+
+    # 快捷键切换由桌面壳完成；失败（被别的软件占用等）不写入设置
+    save_patch = {}
+    if 'minimize_to_tray' in data:
+        save_patch['minimize_to_tray'] = data['minimize_to_tray']
+    if hotkey is not None:
+        ok, msg = desktop_bridge.apply_hotkey(hotkey)
+        if not ok:
+            if save_patch:
+                desktop_settings.save_settings(save_patch)
+            return _desktop_error(msg or '快捷键切换失败。')
+        save_patch['hotkey'] = hotkey
+        if msg:
+            messages.append(msg)
+
+    if save_patch:
+        try:
+            desktop_settings.save_settings(save_patch)
+        except OSError as exc:
+            return _desktop_error('保存设置失败：%s' % exc)
+
+    payload = _desktop_state_payload(local=True)
+    payload['status'] = 'ok'
+    payload['message'] = '；'.join(messages) if messages else '设置已保存。'
+    return jsonify(payload)
+
+
+@app.route('/api/desktop/snip', methods=['POST'])
+def api_desktop_snip():
+    guard = _desktop_local_guard()
+    if guard is not None:
+        return guard
+    ok, msg = desktop_bridge.request_snip()
+    if not ok:
+        return _desktop_error(msg)
+    return jsonify({'status': 'ok'})
+
+
+@app.route('/api/desktop/pending')
+def api_desktop_pending():
+    # 截图数据是本地敏感内容：只允许本机桌面壳取，且必须带本地 token
+    if not _local_request_ok():
+        return jsonify({'status': 'error', 'message': '桌面截图仅限本机桌面端读取。'}), 403
+    item = desktop_bridge.take_pending()
+    return jsonify({'status': 'ok', 'item': item})
 
 
 if __name__ == '__main__':
@@ -2053,20 +2578,30 @@ if __name__ == '__main__':
     from werkzeug.serving import make_server
 
     # 启动后后台预热线程：把模型加载进内存，识别按钮就不用等用户来触发首次加载。
-    # setup.bat 已预下载权重，这里只是加载。--no-warmup 用于排错。
-    if '--no-warmup' not in sys.argv:
-        threading.Thread(target=_load_decimer, daemon=True).start()
-
     # 容器/服务器模式：显式给了 IOSM_PORT 就直接绑那个端口、不轮转、不开浏览器。
     # （Docker 里必须绑 0.0.0.0 才能被 compose 的端口映射转发；对外仍然只暴露 127.0.0.1）
     _env_port = int(os.environ.get('IOSM_PORT', '0') or 0)
     if _env_port:
         _host = os.environ.get('IOSM_HOST', '0.0.0.0')
+        # 服务器模式 fail-closed：对外监听却没有口令、也没显式开启公开模式时拒绝启动，
+        # 避免一次漏配 .env 就把无鉴权的识别服务暴露到公网（旧行为会静默裸奔）。
+        # 这一步必须在预热线程之前：被拒绝的实例不应先花几十秒加载模型。
+        if not ACCESS_TOKEN and not OPEN_MODE:
+            print('[app] 拒绝启动：服务器模式未配置 IOSM_TOKEN，也未显式设置 IOSM_OPEN=1。'
+                  '请在 .env 中配置访问口令，或明确选择公开模式后重试。')
+            raise SystemExit(2)
+        if '--no-warmup' not in sys.argv:
+            threading.Thread(target=_load_decimer, daemon=True).start()
         print(f'[app] 服务器模式：{_host}:{_env_port}'
               f'（workers={_WORKERS}，variants={len(VARIANTS)}，'
-              f'令牌={"开" if ACCESS_TOKEN else "关"}）')
+              f'令牌={"开" if ACCESS_TOKEN else "关"}，'
+              f'公开模式={"开" if OPEN_MODE else "关"}）')
         app.run(host=_host, port=_env_port, threaded=True, debug=False)
         raise SystemExit(0)
+
+    # setup.bat 已预下载权重，这里只是加载。--no-warmup 用于排错。
+    if '--no-warmup' not in sys.argv:
+        threading.Thread(target=_load_decimer, daemon=True).start()
 
     # 端口选择：自己先用原始 socket 绑定第一个空闲端口(5000-5009)，再把已绑定的 fd
     # 交给 werkzeug。不能直接用 make_server 试端口——werkzeug 绑定失败时会自己

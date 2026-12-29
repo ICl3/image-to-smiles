@@ -25,6 +25,11 @@ rapidocr_onnxruntime>=1.4
 # Windows 上用 WebView2；Linux/macOS 上若系统没有 WebKit/GTK 也会自动回退浏览器。
 pywebview>=6.0,<7
 
+# 系统托盘 + 框选截图（scripts/desktop.py / scripts/snip.py）。
+# pystray 只用于 Windows 托盘；Pillow 截图与图标复用（DECIMER 也会带入，显式列出更稳）。
+pystray>=0.19,<1
+pillow>=10
+
 # 以下由 decimer 自动带入，无需显式安装：
 #   opencv-python / pillow-heif / pystow / efficientnet / selfies / pyyaml / h5py
 # numpy 不手动 pin：TF 与 RDKit 各自声明兼容范围，pip 会解出共同满足的版本；

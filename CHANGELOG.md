@@ -1,5 +1,74 @@
 # 更新记录
 
+## v1.3.0 — 2026-12-29
+
+### 桌面应用：托盘、快捷键、开机自启、设置
+
+- 新增系统托盘（pystray）：关闭主窗口默认隐藏到托盘而不退出；托盘菜单提供
+  **打开主界面 / 设置… / 截图识别 / 开机自启 / 退出**，左键单击托盘图标也可唤回窗口。
+- 新增全局快捷键截图识别（默认 **Alt+Shift+S**，可在设置中换键或关闭；`Ctrl+Alt+S`
+  常被其他程序占用，所以不再作为默认）：按快捷键出现多屏 DPI 感知的框选遮罩，
+  `Esc` 或右键取消；拖拽松开后自动识别、唤回主窗口并载入截图。截图使用系统截屏 API，
+  不安装键盘钩子、不常驻录屏。
+- 新增「设置」弹窗（首页与工作台右上角齿轮）：最小化到托盘、开机自启、截图识别快捷键、
+  「立即截图识别」、桌面/浏览器模式状态与降级说明；设置保存在
+  `%LOCALAPPDATA%\ImageToSMILES\settings.json`。
+- 新增开机自启（默认关闭）：写入当前用户
+  `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`，启动命令带 `--minimized`，
+  登录后直接进托盘；可在设置或托盘菜单里开关，不写计划任务、服务或隐藏 VBS。
+- 新增单实例：重复启动只唤醒已有窗口并退出；`--minimized` 隐藏启动；
+  `--browser` 强制浏览器模式（不启用托盘/热键/截图，功能自动降级并说明原因）。
+- 新增 `scripts/desktop_settings.py`、`scripts/desktop_bridge.py`、`scripts/snip.py`；
+  `scripts/desktop.py` 增加托盘、热键线程、单实例事件、退出清理与窗口恢复逻辑。
+- 修复“最小化→托盘→第二实例/热键唤醒后窗口仍是最小化”的问题；`scripts/desktop.py`
+  的 `_show_window` 改为先 `show()` 再 `restore()`。
+- `requirements.txt` 增加 `pystray`、`pillow`；`scripts/check_env.py` 增加托盘/桌面依赖检查。
+
+### 安全加固与误报面收敛
+
+- 本地服务新增 **Host 白名单 + Origin / `Sec-Fetch-Site` 校验 + 每进程随机 token**：
+  页面 meta 注入随机 token，写操作与桌面接口要求 `X-IOSM-Token`；防 DNS rebinding、
+  跨站请求和点击劫持。安全响应头：`X-Frame-Options: DENY`、
+  `Content-Security-Policy: frame-ancestors 'none'`、`X-Content-Type-Options: nosniff`、
+  `Referrer-Policy: no-referrer`。
+- 服务器模式无口令且未显式选择公开模式时 **fail-closed 拒绝启动**；公开模式保留
+  每 IP 限流、全局推理排队与超时；限流覆盖 PNG/CDXML/分子性质/桌面接口等计算类接口；
+  导出加信号量串行；图片大小/像素数、SMILES/标题/确认字段长度设上限。
+- `/api/open_in_chemdraw` 与 `/api/copy_to_ppt` 仅本机回环可用；临时文件随机命名并清理；
+  `X-Forwarded-For` 只信任本机反代来源；错误详情在公开模式不返回客户端。
+- 修复页面 token 注入：`app.py` 只替换 `<meta name="iosm-token">` 占位符，不再全文替换
+  前端 `localToken()` 守卫；修复后前端 E2E **166/166** 通过。
+- `scripts/make_shortcut.py` 重写为纯 ctypes `IShellLinkW` COM 实现，移除
+  `powershell -EncodedCommand` 与 `-ExecutionPolicy Bypass`。
+- 本地 `远程使用.bat`（含云端口令）与 `tunnel.vbs`（含 SSH 密钥路径）停止被 git 跟踪并
+  加入 `.gitignore`；**公开仓库与发布包均不含**。提示：若这两个文件曾随任何仓库/压缩包
+  外传，请轮换云端访问口令。
+- 新增 [SECURITY.md](SECURITY.md)：系统操作清单、误报排查、无代码签名边界与 SHA-256 校验。
+
+### 识别模型调研（结论：不新增引擎）
+
+- 检索并实测了候选 **OCSRGlyph**（Apache-2.0，轻量、CPU 快）：在本项目 120 张基准上
+  exact **83/120**，低于现有 DECIMER + MolScribe 双模型 **102/120**；在双模型不一致的
+  20 张里，MolScribe 备选结果 20/20 正确，OCSRGlyph 没有独特增益。因此**不接入、不默认
+  安装**，继续使用现有双模型体系。
+- 同时评估了 MolSight、MinerU.Chem、COMO、MolParser 等：或权重/代码未公开，或
+  许可不允许直接集成，或指标与现有方案接近；暂不引入。
+- 调研脚本、OCSRGlyph 源码/权重/独立环境和基准 JSON 仅留在本地 `ocsr_trial/`，
+  已在 `.gitignore` 排除，不进入发布包。
+
+### 文档与发布
+
+- `VERSION` 更新为 `1.3.0`；README 增加桌面功能、安全边界、模型调研、疑难解答；
+  `SECURITY.md` 随发布包提供；`docs/release-v1.3.0.md` 为发布说明。
+- 发布包仍为**纯源码 zip**（不含未签名的 `.exe` 安装器），附 `SHA256SUMS` 供校验。
+- 验收：桌面真机 78/78；前端 Playwright E2E 166/166（含 token 修复后回归）；
+  安全回归 12 项通过；MolScribe 干净图复测双模型一致；在真机 Windows 上验证了
+  `--minimized`、托盘隐藏/唤醒、Alt+Shift+S 框选、`/snip`→pending→识别、热键切换与
+  占用回滚、注册表开机自启写读删、`--browser` 降级与 token/Host 校验。
+- 未自动验证（如实列出）：真实鼠标点击托盘图标/菜单项、`iosmOpenSettings` 弹窗由托盘
+  触发、托盘图标视觉、真实杀毒软件扫描（本机 Windows Defender 处于关闭状态）；
+  最大化窗口关闭后唤醒会回到普通窗口；无代码签名，不承诺“绝不误报”。
+
 ## v1.2.0 — 2026-12-22
 
 ### 安装与双模型

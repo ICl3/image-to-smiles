@@ -1,13 +1,18 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
-"""Create desktop / start-menu shortcuts for Image-to-SMILES."""
+"""Create desktop / start-menu shortcuts for Image-to-SMILES.
+
+Windows shortcuts (.lnk) are written directly through the Shell Link COM
+interfaces (ctypes) instead of spawning PowerShell with an encoded command.
+That keeps the installer quiet for antivirus products and avoids any base64 /
+``-EncodedCommand`` / ``ExecutionPolicy Bypass`` pattern in the shipped code.
+"""
 
 import argparse
-import base64
 import os
 import platform
-import subprocess
 import sys
+import uuid
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -23,41 +28,104 @@ def _venv_python(windowed=False):
     return ROOT / "venv" / "bin" / "python"
 
 
-def _win_shortcut(target, args, folder, link_name, icon, description):
-    ps = r"""
-$ErrorActionPreference = 'Stop'
-$wsh = New-Object -ComObject WScript.Shell
-$folder = [Environment]::GetFolderPath($env:IOSM_FOLDER)
-$lnk = Join-Path $folder $env:IOSM_LINK_NAME
-$sc = $wsh.CreateShortcut($lnk)
-$sc.TargetPath = $env:IOSM_TARGET
-$sc.Arguments = $env:IOSM_ARGS
-$sc.WorkingDirectory = $env:IOSM_WORKDIR
-if ($env:IOSM_ICON) { $sc.IconLocation = $env:IOSM_ICON }
-$sc.Description = $env:IOSM_DESCRIPTION
-$sc.Save()
-Write-Output $lnk
-"""
-    env = os.environ.copy()
-    env.update({
-        "IOSM_FOLDER": folder,
-        "IOSM_LINK_NAME": link_name,
-        "IOSM_TARGET": str(target),
-        "IOSM_ARGS": args,
-        "IOSM_WORKDIR": str(ROOT),
-        "IOSM_ICON": str(icon) if icon else "",
-        "IOSM_DESCRIPTION": description,
-    })
-    encoded = base64.b64encode(ps.encode("utf-16-le")).decode("ascii")
-    result = subprocess.run(
-        ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass",
-         "-EncodedCommand", encoded],
-        env=env, capture_output=True, text=True, encoding="utf-8", errors="replace",
-        timeout=60,
-    )
-    if result.returncode != 0:
-        raise RuntimeError((result.stderr or result.stdout).strip() or "PowerShell shortcut failed")
-    return result.stdout.strip()
+# ---------------------------------------------------------------------------
+# Windows .lnk writer (no PowerShell, no external dependencies)
+# ---------------------------------------------------------------------------
+if os.name == "nt":
+    import ctypes
+    from ctypes import wintypes
+
+    _ole32 = ctypes.windll.ole32
+    _shell32 = ctypes.windll.shell32
+    _HRESULT = ctypes.c_long
+
+    class _GUID(ctypes.Structure):
+        _fields_ = [("data", ctypes.c_ubyte * 16)]
+
+    def _guid(text):
+        g = _GUID()
+        ctypes.memmove(ctypes.byref(g), uuid.UUID(text).bytes_le, 16)
+        return g
+
+    _CLSID_SHELL_LINK = _guid("00021401-0000-0000-C000-000000000046")
+    _IID_ISHELL_LINK_W = _guid("000214F9-0000-0000-C000-000000000046")
+    _IID_IPERSIST_FILE = _guid("0000010b-0000-0000-C000-000000000046")
+
+    def _vtable(ptr, index, *argtypes):
+        table = ctypes.cast(ptr, ctypes.POINTER(ctypes.POINTER(ctypes.c_void_p))).contents
+        return ctypes.WINFUNCTYPE(_HRESULT, ctypes.c_void_p, *argtypes)(table[index])
+
+    def _release(ptr):
+        try:
+            _vtable(ptr, 2, ctypes.c_void_p)(ptr)
+        except Exception:
+            pass
+
+    def _known_folder(csidl):
+        """Resolve a real Windows known folder (handles OneDrive-redirected Desktop)."""
+        buf = ctypes.create_unicode_buffer(260)
+        # SHGetFolderPathW(NULL, csidl, NULL, SHGFP_TYPE_CURRENT=0, path)
+        _shell32.SHGetFolderPathW.argtypes = [
+            wintypes.HWND, ctypes.c_int, wintypes.HANDLE, wintypes.DWORD,
+            wintypes.LPWSTR,
+        ]
+        _shell32.SHGetFolderPathW.restype = _HRESULT
+        hr = _shell32.SHGetFolderPathW(None, csidl, None, 0, buf)
+        if hr == 0 and buf.value:
+            return Path(buf.value)
+        return None
+
+    def _win_shortcut_path(folder, link_name):
+        if not link_name.lower().endswith(".lnk"):
+            link_name += ".lnk"
+        if folder == "Desktop":
+            base = _known_folder(0x10) or (Path.home() / "Desktop")  # CSIDL_DESKTOPDIRECTORY
+        elif folder == "Programs":
+            base = _known_folder(0x02) or (Path.home() / "AppData" / "Roaming" / "Microsoft" / "Windows" / "Start Menu" / "Programs")  # CSIDL_PROGRAMS
+        else:
+            base = Path(folder)
+        base.mkdir(parents=True, exist_ok=True)
+        return base / link_name
+
+    def _win_shortcut(target, args, folder, link_name, icon, description):
+        link = _win_shortcut_path(folder, link_name)
+        init_hr = _ole32.CoInitializeEx(None, 0x2)  # COINIT_APARTMENTTHREADED
+        link_ptr = ctypes.c_void_p()
+        persist_ptr = ctypes.c_void_p()
+        try:
+            hr = _ole32.CoCreateInstance(
+                ctypes.byref(_CLSID_SHELL_LINK), None, 1,  # CLSCTX_INPROC_SERVER
+                ctypes.byref(_IID_ISHELL_LINK_W), ctypes.byref(link_ptr),
+            )
+            if hr < 0 or not link_ptr.value:
+                raise RuntimeError("CoCreateInstance(ShellLink) failed: 0x%08X" % (hr & 0xFFFFFFFF))
+            # IShellLinkW vtable: SetDescription=7, SetWorkingDirectory=9,
+            # SetArguments=11, SetIconLocation=17, SetPath=20.
+            _vtable(link_ptr, 20, wintypes.LPCWSTR, ctypes.c_int)(link_ptr, str(target), 0)
+            _vtable(link_ptr, 11, wintypes.LPCWSTR)(link_ptr, args or "")
+            _vtable(link_ptr, 9, wintypes.LPCWSTR)(link_ptr, str(ROOT))
+            _vtable(link_ptr, 7, wintypes.LPCWSTR)(link_ptr, description or "")
+            if icon:
+                _vtable(link_ptr, 17, wintypes.LPCWSTR, ctypes.c_int)(link_ptr, str(icon), 0)
+            hr = _vtable(link_ptr, 0, ctypes.POINTER(_GUID), ctypes.POINTER(ctypes.c_void_p))(
+                link_ptr, ctypes.byref(_IID_IPERSIST_FILE), ctypes.byref(persist_ptr)
+            )
+            if hr < 0 or not persist_ptr.value:
+                raise RuntimeError("QueryInterface(IPersistFile) failed: 0x%08X" % (hr & 0xFFFFFFFF))
+            hr = _vtable(persist_ptr, 6, wintypes.LPCWSTR, wintypes.BOOL)(persist_ptr, str(link), 1)
+            if hr < 0:
+                raise RuntimeError("IPersistFile.Save failed: 0x%08X" % (hr & 0xFFFFFFFF))
+        finally:
+            if persist_ptr.value:
+                _release(persist_ptr)
+            if link_ptr.value:
+                _release(link_ptr)
+            try:
+                if init_hr in (0, 1):
+                    _ole32.CoUninitialize()
+            except Exception:
+                pass
+        return str(link)
 
 
 def _make_windows(name, desktop_only, start_menu):

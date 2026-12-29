@@ -101,6 +101,17 @@ if missing_light:
     print('  venv\\Scripts\\python.exe -m pip install -r requirements.txt')
     sys.exit(1)
 
+# ------------------------------------------------------ optional desktop deps
+section('2b. Optional desktop dependencies (tray / native window)')
+for mod, pkg in [('webview', 'pywebview'), ('pystray', 'pystray')]:
+    try:
+        __import__(mod)
+        ok(pkg)
+    except Exception as e:
+        warn('%s not installed' % pkg,
+             'tray / native window unavailable; app falls back to the browser '
+             '(fix: venv\\Scripts\\python.exe -m pip install -r requirements.txt)')
+
 # --------------------------------------------- heavy packages (no import)
 section('3. Recognition engine files (checked without importing)')
 for pkg in ['DECIMER', 'tensorflow']:

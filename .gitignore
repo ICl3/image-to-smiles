@@ -1,42 +1,69 @@
-# Python environments and caches
+# Python 虚拟环境（约 2GB，包含 TF 等大依赖，不入库）
 venv/
 .venv/
+
+# Python 字节码与缓存
 __pycache__/
 *.py[cod]
+*.pyd
 *.egg-info/
 
-# Secrets and local configuration
+# 密钥与本地配置（绝不入库）
 .env
 *.token
 
-# Model weights
+# 模型权重（安装时下载，不入库）
 *.pth
 *.h5
 *.ckpt
 *.onnx
 
-# MolScribe: source code and compatibility shims are tracked; runtime data is not
-/molscribe_trial/*
-!/molscribe_trial/MolScribe-main/
-!/molscribe_trial/shims/
-/molscribe_trial/MolScribe-main.zip
-
-# Local user data
-/data/collected/
-
-# Generated benchmarks and local test artifacts
-/test_images/bench/
-/test_images/real*/
-/vision_calibre/
-/vision_calib/
-
-# Build / packaging output
+# 打包产物
 /dist/
 build/
-*.zip
+
+# 运行期产物与构建包
 *.log
 *.tmp
-
-# OS / editor
+*.zip
 .DS_Store
 Thumbs.db
+
+# 用户数据：识别图片与人工确认记录（本地留存，含用户截图，不入库）
+data/collected/
+data/*.jsonl
+
+# 基准测试生成的图片可重建（生成脚本 + 参考 SMILES 都在库里），
+# 但结果 JSON 是历史记录，保留入库
+test_images/bench/**/*.png
+test_images/bench/_render_*.png
+
+# MolScribe 第二引擎：源码与兼容层入库，权重/独立 venv/试用脚本不入库
+molscribe_trial/*
+!molscribe_trial/MolScribe-main/
+!molscribe_trial/shims/
+molscribe_trial/MolScribe-main.zip
+molscribe_trial/README.md
+molscribe_trial/molscribe_*.json
+molscribe_trial/trial_*.py
+molscribe_trial/compare_deg*.py
+molscribe_trial/compare_deg_sample.json
+
+# 云服务器远程入口与 SSH 隧道脚本含本机口令/密钥路径，只留本地，不进仓库
+远程使用.bat
+tunnel.vbs
+
+# OCSRGlyph 调研试用（venv/权重/临时脚本，不入库；结论见 SECURITY/文档）
+ocsr_trial/
+
+# 临时测试脚本与本地手工备份（保留在磁盘，不入库）
+scripts/_test_*.py
+scripts/_probe_res.py
+scripts/backup/2026-12-28-v13/
+
+# 从论文 PDF 抽出的实拍结构图/结果（体积大、含论文图片，不入库）
+test_images/real/
+
+test_images/real_v2/
+test_images/real_v3/
+test_images/vision_calib/
