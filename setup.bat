@@ -4,8 +4,11 @@ title Image-to-SMILES App Setup
 chcp 65001 >nul
 cd /d "%~dp0"
 set "MOS_READY=0"
+if /i "%~1"=="--allow-new" set "IOSM_SETUP_ALLOW_NEW=1"
+if /i "%~2"=="--allow-new" set "IOSM_SETUP_ALLOW_NEW=1"
 set "PAUSE_CMD=call :pause_maybe"
 if /i "%~1"=="--no-pause" set "PAUSE_CMD=call :pause_maybe --no-pause"
+if /i "%~2"=="--no-pause" set "PAUSE_CMD=call :pause_maybe --no-pause"
 
 echo ============================================================
 echo   Image-to-SMILES App - One-click Setup
@@ -72,6 +75,14 @@ exit /b 1
 
 :python_ok
 echo [OK] Python version/architecture OK (64-bit 3.10 - 3.13).
+echo.
+
+REM ---- guard: do not build a second full install next to an existing one ----
+if defined IOSM_SETUP_ALLOW_NEW goto :guard_ok
+if not exist "scripts\setup_guard.py" goto :guard_ok
+%PYTHON% scripts\setup_guard.py
+if "%ERRORLEVEL%"=="3" goto :guard_blocked
+:guard_ok
 
 REM ============================================================
 REM 2. Create venv, or reuse an existing one that really works.
@@ -231,6 +242,22 @@ echo ============================================================
 echo.
 %PAUSE_CMD%
 goto :eof
+
+:guard_blocked
+echo.
+echo [ERROR] Another Image-to-SMILES installation was found on this PC.
+echo   Setup stopped to avoid creating a second venv + model copy and
+echo   overwriting the desktop shortcut of the existing install.
+echo.
+echo   Close this window, then:
+echo     - run the dedicated upgrade bat to upgrade in place, or
+echo     - run the install wizard and choose the existing copy.
+echo.
+echo   For a deliberate second independent copy, run:
+echo       setup.bat --allow-new
+echo.
+%PAUSE_CMD%
+exit /b 3
 
 :pause_maybe
 if /i "%~1"=="--no-pause" exit /b 0

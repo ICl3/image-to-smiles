@@ -10,6 +10,7 @@ shortcut creator.
 
 import os
 import queue
+import re
 import subprocess
 import sys
 import threading
@@ -68,6 +69,27 @@ def _run_hidden(args, timeout=180):
     )
 
 
+def _version_key(text):
+    nums = re.findall(r"\d+", str(text or ""))
+    vals = [int(x) for x in nums[:3]]
+    while len(vals) < 3:
+        vals.append(0)
+    return tuple(vals)
+
+
+def _inspect_existing():
+    """Return setup_guard.inspect(ROOT); never raises (install must still work)."""
+    try:
+        if str(SCRIPTS) not in sys.path:
+            sys.path.insert(0, str(SCRIPTS))
+        import setup_guard
+
+        return setup_guard.inspect(ROOT)
+    except Exception as exc:
+        return {"blocked": False, "others": [], "current": None,
+                "has_venv": False, "error": str(exc)}
+
+
 class Installer(tk.Tk):
     def __init__(self):
         super().__init__()
@@ -95,6 +117,7 @@ class Installer(tk.Tk):
             "TkFixedFont",
         )
         self._auto_done = False
+        self._guard_target = None
 
         self.q = queue.Queue()
         self.installing = False
@@ -383,7 +406,7 @@ class Installer(tk.Tk):
 
     def _check_worker(self):
         result = {"venv": VENV_PY.exists(), "quick": None, "output": "",
-                  "webview": False}
+                  "webview": False, "guard": _inspect_existing()}
         if result["venv"]:
             try:
                 cp = _run_hidden([str(VENV_PY), str(SCRIPTS / "check_env.py"), "--quick"])
@@ -417,6 +440,10 @@ class Installer(tk.Tk):
 
     # --------------------------------------------------------------- state changes
     def _on_check(self, result):
+        guard = result.get("guard") or {}
+        if guard.get("blocked"):
+            self._show_existing_state(guard.get("others") or [], guard.get("current"))
+            return
         self.env_ready = bool(result["venv"] and result["quick"] == 0)
         self.webview_ok = bool(result.get("webview"))
         out = result.get("output") or ""
@@ -448,6 +475,7 @@ class Installer(tk.Tk):
             self._show_intro_state()
 
     def _show_intro_state(self):
+        self._guard_target = None
         self._set_step(1)
         self._hide_info_and_log()
         self.info_wrap.pack(fill="both", expand=True)
@@ -497,6 +525,150 @@ class Installer(tk.Tk):
                 self.after(400, self._start_install)
             elif auto == "launch":
                 self.after(400, self._launch)
+
+    # --------------------------------------------------- existing install guard
+    def _show_existing_state(self, others, current=None):
+        if not others:
+            self._show_intro_state()
+            return
+        target = others[0]
+        self._guard_target = target
+        src_v = APP_VERSION or "0.0.0"
+        tgt_v = target.get("version") or "未知版本"
+        tgt_root = Path(target.get("root") or "")
+        can_open = bool(target.get("has_venv")) and (tgt_root / "scripts" / "desktop.py").is_file()
+        newer_src = _version_key(src_v) > _version_key(tgt_v)
+        older_src = _version_key(src_v) < _version_key(tgt_v)
+        active_word = "当前使用" if target.get("active") else "本机检测到"
+
+        self._set_step(0)
+        self._hide_info_and_log()
+        self.info_wrap.pack(fill="both", expand=True)
+        rows = [
+            f"已安装版本：v{tgt_v}（{active_word}）",
+            f"安装位置：{tgt_root}",
+            f"当前解压包：v{src_v}；这里只用于打开或原地升级，不会在本文件夹再建一套运行环境。",
+            "打开或升级会复用现有的 venv、模型和识别数据，不重复占用约 3 GB 空间。",
+        ]
+        if len(others) > 1:
+            rows.append(f"另外还检测到 {len(others) - 1} 套安装；默认处理当前使用/最新的这一套。")
+        self._set_info(
+            "检测到本机已安装，无需重复安装", rows,
+            "以后更新：下载新版 zip → 解压 → 双击“升级图片转SMILES.bat”。"
+            "如果确实要装第二套独立副本，请在命令行运行 setup.bat --allow-new。",
+        )
+        self.status_title.configure(text="已有安装，不用再装一遍")
+        if newer_src:
+            detail_text = f"当前解压包是 v{src_v}；已安装 v{tgt_v}。可打开已安装版本，或原地升级到 v{src_v}。"
+        elif older_src:
+            detail_text = f"当前解压包是 v{src_v}，比已安装的 v{tgt_v} 旧。建议直接打开已安装版本；覆盖会降级。"
+        else:
+            detail_text = f"当前解压包是 v{src_v}；已安装 v{tgt_v}。无需重复安装，直接打开即可；需要修复时用覆盖/修复。"
+        self.status_detail.configure(text=detail_text)
+        self.shortcut_check.pack_forget()
+        self.repair_btn.pack_forget()
+        self.progress_holder.pack_forget()
+
+        if newer_src:
+            primary_text = f"升级已安装版本到 v{src_v}"
+            primary_cmd = lambda: self._start_upgrade(target)
+            secondary_text = "打开已安装版本" if can_open else None
+            secondary_cmd = (lambda: self._launch_installed(target)) if can_open else None
+        elif can_open:
+            primary_text = "打开已安装版本"
+            primary_cmd = lambda: self._launch_installed(target)
+            if older_src:
+                secondary_text = "用当前包覆盖（较旧）"
+            else:
+                secondary_text = "覆盖/修复已安装版本"
+            secondary_cmd = lambda: self._confirm_and_upgrade(target)
+        else:
+            primary_text = "覆盖/修复已安装版本"
+            primary_cmd = lambda: self._confirm_and_upgrade(target)
+            secondary_text = None
+            secondary_cmd = None
+
+        self.primary_btn.configure(text=primary_text, state="normal", command=primary_cmd)
+        if secondary_text:
+            self.secondary_btn.configure(text=secondary_text, state="normal",
+                                         command=secondary_cmd)
+            self.secondary_btn.pack(side="right", padx=(0, 10))
+        else:
+            self.secondary_btn.pack_forget()
+
+    def _confirm_and_upgrade(self, target):
+        if not target:
+            return
+        src_v = APP_VERSION or "0.0.0"
+        tgt_v = target.get("version") or "未知版本"
+        if _version_key(src_v) < _version_key(tgt_v):
+            ok = messagebox.askyesno(
+                "当前安装包较旧",
+                f"本机已安装 v{tgt_v}，当前解压包是 v{src_v}。\n"
+                f"用较旧的包覆盖会降级；确定仍要覆盖吗？",
+                parent=self,
+            )
+            if not ok:
+                return
+        self._start_upgrade(target)
+
+    def _start_upgrade(self, target=None):
+        target = target or self._guard_target
+        if not target:
+            return
+        exe = Path(sys.executable)
+        pyw = exe.with_name("pythonw.exe")
+        if pyw.is_file():
+            exe = pyw
+        flags = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0) if IS_WIN else 0
+        try:
+            subprocess.Popen(
+                [str(exe), str(SCRIPTS / "upgrade_app.py")],
+                cwd=str(ROOT), creationflags=flags, close_fds=True,
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            )
+        except Exception as exc:
+            messagebox.showerror(
+                "无法打开更新工具",
+                f"{exc}\n也可以关闭本窗口，直接双击“升级图片转SMILES.bat”。",
+                parent=self,
+            )
+            return
+        self.status_title.configure(text="已打开更新工具")
+        self.status_detail.configure(
+            text="请在更新窗口里确认要升级的旧版，然后点击“一键更新”。"
+        )
+        self.after(500, self._finish_launch)
+
+    def _launch_installed(self, target):
+        if not target:
+            return
+        tgt_root = Path(target.get("root") or "")
+        pyw = tgt_root / "venv" / "Scripts" / "pythonw.exe"
+        py = tgt_root / "venv" / "Scripts" / "python.exe"
+        exe = pyw if pyw.is_file() else py
+        desktop = tgt_root / "scripts" / "desktop.py"
+        if not exe.is_file() or not desktop.is_file():
+            messagebox.showinfo(
+                "无法直接打开",
+                f"这套安装（v{target.get('version') or '未知版本'}）缺少桌面启动器或运行环境。\n"
+                f"请改用“升级/覆盖修复已安装版本”，或直接打开它的文件夹。",
+                parent=self,
+            )
+            return
+        flags = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0) if IS_WIN else 0
+        try:
+            subprocess.Popen(
+                [str(exe), str(desktop)],
+                cwd=str(tgt_root), creationflags=flags, close_fds=True,
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            )
+        except Exception as exc:
+            messagebox.showerror("启动失败", str(exc), parent=self)
+            return
+        self.status_title.configure(text="正在打开已安装版本…")
+        self.status_detail.configure(text=f"安装位置：{tgt_root}")
+        self.after(500, self._finish_launch)
 
     # --------------------------------------------------------------- install
     def _start_install(self):
@@ -593,6 +765,17 @@ class Installer(tk.Tk):
                 self._append_log(("[OK] " if ok else "[WARN] ") + msg)
             self.env_ready = True
             self._refresh_after_install()
+        elif code == 3:
+            self._set_step(0)
+            self.status_title.configure(text="安装被阻止：本机已有安装")
+            self.status_detail.configure(
+                text="检测到本机已有图片转 SMILES 安装，已停止重复安装。请重新检查后选择打开或升级已安装版本。"
+            )
+            self.primary_btn.configure(text="重新检查", state="normal",
+                                       command=self._begin_check)
+            self.secondary_btn.pack_forget()
+            self.repair_btn.pack_forget()
+            self.shortcut_check.configure(state="normal")
         else:
             self._set_step(1)
             self.status_title.configure(text="安装未完成")

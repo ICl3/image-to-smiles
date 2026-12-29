@@ -793,6 +793,10 @@ def run_setup(target, log=None):
     env["PYTHONIOENCODING"] = "utf-8"
     env["PYTHONUTF8"] = "1"
     env["PYTHONUNBUFFERED"] = "1"
+    # The in-place updater is the sanctioned way to update an existing install;
+    # let setup.bat proceed even if another active install is detected (the
+    # user explicitly picked this target in the updater GUI/CLI).
+    env["IOSM_SETUP_ALLOW_NEW"] = "1"
     # Signal to setup_gui (not used here) that this is an automated run.
     cmd = ["cmd.exe", "/d", "/c", str(setup), "--no-pause"]
     log("正在复用旧版虚拟环境并补齐新依赖 / 校验安装（setup.bat --no-pause）…")
