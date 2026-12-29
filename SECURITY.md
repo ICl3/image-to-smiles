@@ -20,24 +20,26 @@
 | 剪贴板 | 「复制到 PPT」 | 只有 Windows 本机 + ChemDraw 可用时才走 OLE 对象；可用 `IOSM_PPT_COPY=0` 关闭 |
 | 启动 ChemDraw | 「复制到 PPT」/「用 ChemDraw 打开」 | 通过本机 ChemDraw 自动化或文件关联；会启动你已安装的 ChemDraw |
 | 下载模型权重 | 首次安装/首次识别 | 从 Zenodo、Hugging Face 等公开源下载；位置在 `~/.data/DECIMER-V2/` 等，不下载到项目目录 |
+| 原地升级 | 运行 `升级图片转SMILES.bat` | 只覆盖所选旧版目录里的程序、脚本、文档；保留 `venv/`、模型、`data/`、设置；备份与日志写到 `%LOCALAPPDATA%\ImageToSMILES\`；可先看 `--dry-run` 清单 |
 
 **不做的事**：不静默联网上传截图、不读取浏览器历史/聊天记录/其他文件、不修改系统安全设置、不装服务/驱动、不创建隐藏计划任务、不常驻后台录屏或键盘记录。云端公开部署是另一套模式（见 `deploy/README.md`），会明确提示“上传到服务器识别”。
 
-## 2026-12-29（v1.3.0）针对误报和攻击面做的改动
+## 2026-12-29（v1.3.0 / v1.3.1）针对误报和攻击面做的改动
 
 - `scripts/make_shortcut.py` 重写为纯 ctypes COM；移除了旧版 `powershell -EncodedCommand <Base64>` 和 `-ExecutionPolicy Bypass` 调用。v1.2.0 公开包里的旧快捷方式脚本是杀毒软件最容易报“可疑 PowerShell”的点。
 - 本地服务加 **Host 校验 + Origin/Fetch-Metadata 校验 + 每进程随机 token**；`/api/open_in_chemdraw`、`/api/copy_to_ppt` 只有回环本机请求可用；安全响应头（`X-Frame-Options: DENY`、`frame-ancestors 'none'` 等）。
 - 识别与导出接口加 **图片大小/像素上限、并发上限、限流**，公开模式更严格；服务器模式没配口令又没显式开公开模式时**拒绝启动**。
 - 托盘、自启、快捷键全部走 Windows 原生/标准库 API；不新增 `.vbs`、不写隐藏启动脚本。`tunnel.vbs` / `远程使用.bat` 只用于作者本机连云服务器，**不进入公开仓库和发布包**。
 - 发布包附 `SHA256SUMS.txt`；公开仓库与发布包剔除 `venv/`、模型权重、个人数据、研究用 trial 目录和测试缓存。
+- v1.3.1 的 `升级图片转SMILES.bat` 只启动 `scripts/upgrade_app.py`（纯 Python 标准库，无编码命令、无隐藏窗口、不写计划任务/服务）；升级时只写所选旧版目录与 `%LOCALAPPDATA%\ImageToSMILES\` 的备份/日志，不动 `venv/`、模型权重、`data/`、设置与开机自启。
 
 ## 遇到杀毒软件报毒怎么办
 
 先判断来源和文件：
 
 1. **确认你是从官方仓库下载的**：`https://github.com/ICl3/image-to-smiles/releases`。核对 `SHA256SUMS.txt` 的哈希：
-   `Get-FileHash .\image-to-smiles-v1.3.0.zip -Algorithm SHA256`
-2. 查看杀毒软件报的具体文件。v1.3.0 源码包里**没有 Windows `.exe`、`.dll`、`.vbs`**；主要为 `.py / .bat / .html / .js / .css / .md / .json` 等文本文件，另有 Ketcher 的 `.wasm`、`MolScribe` 自带的 4 个 Linux `.so` 与图片/图标。如果报的是 `scripts/copy_to_ppt.ps1`，这是“复制到 PPT”的 ChemDraw 自动化脚本；不用该功能可以设 `IOSM_PPT_COPY=0`，或从源码包删掉该脚本（不影响识别）。
+   `Get-FileHash .\image-to-smiles-v1.3.1.zip -Algorithm SHA256`
+2. 查看杀毒软件报的具体文件。v1.3.1 源码包里**没有 Windows `.exe`、`.dll`、`.vbs`**；主要为 `.py / .bat / .html / .js / .css / .md / .json` 等文本文件，另有 Ketcher 的 `.wasm`、`MolScribe` 自带的 4 个 Linux `.so` 与图片/图标。升级工具只增加 `升级图片转SMILES.bat` 和 `scripts/upgrade_app.py`。如果报的是 `scripts/copy_to_ppt.ps1`，这是“复制到 PPT”的 ChemDraw 自动化脚本；不用该功能可以设 `IOSM_PPT_COPY=0`，或从源码包删掉该脚本（不影响识别）。
 3. 如果报的是 `pythonw.exe` / `python.exe` / `chemdraw`，多半是 Python 或 ChemDraw 本身被启发式误报，而不是本项目的源码；可以先用 `启动图片转SMILES.bat --browser` 走浏览器模式对比。
 4. 仍有疑虑时，把压缩包上传 VirusTotal 查一遍（注意：不要上传含个人数据的文件；公开源码包可以）。**未实际扫描过就不写“已通过杀毒检测”**——本机 Windows Defender 处于关闭状态，开发时无法代你做这项验证。
 

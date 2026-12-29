@@ -128,6 +128,87 @@ if os.name == "nt":
         return str(link)
 
 
+    def read_windows_shortcut(path):
+        """Read target / arguments / working dir out of an existing .lnk.
+
+        Used by the one-click updater to find where the app is installed.
+        Returns a dict or None; never raises for a missing/invalid shortcut.
+        """
+        link = Path(path)
+        if not link.is_file():
+            return None
+        init_hr = _ole32.CoInitializeEx(None, 0x2)
+        link_ptr = ctypes.c_void_p()
+        persist_ptr = ctypes.c_void_p()
+        try:
+            hr = _ole32.CoCreateInstance(
+                ctypes.byref(_CLSID_SHELL_LINK), None, 1,
+                ctypes.byref(_IID_ISHELL_LINK_W), ctypes.byref(link_ptr),
+            )
+            if hr < 0 or not link_ptr.value:
+                return None
+            hr = _vtable(link_ptr, 0, ctypes.POINTER(_GUID), ctypes.POINTER(ctypes.c_void_p))(
+                link_ptr, ctypes.byref(_IID_IPERSIST_FILE), ctypes.byref(persist_ptr)
+            )
+            if hr < 0 or not persist_ptr.value:
+                return None
+            # IPersistFile::Load = vtable slot 5.
+            hr = _vtable(persist_ptr, 5, wintypes.LPCWSTR, wintypes.DWORD)(
+                persist_ptr, str(link), 0
+            )
+            if hr < 0:
+                return None
+
+            def _get(index, buf):
+                try:
+                    fn = _vtable(link_ptr, index, wintypes.LPWSTR, ctypes.c_int)
+                    fn(link_ptr, buf, len(buf))
+                except Exception:
+                    pass
+                return buf.value
+
+            target_buf = ctypes.create_unicode_buffer(1024)
+            args_buf = ctypes.create_unicode_buffer(4096)
+            workdir_buf = ctypes.create_unicode_buffer(1024)
+            # IShellLinkW: GetPath=3, GetWorkingDirectory=8, GetArguments=10.
+            try:
+                get_path = _vtable(
+                    link_ptr, 3, wintypes.LPWSTR, ctypes.c_int,
+                    ctypes.c_void_p, wintypes.DWORD,
+                )
+                get_path(link_ptr, target_buf, len(target_buf), None, 0)
+            except Exception:
+                pass
+            _get(8, workdir_buf)
+            _get(10, args_buf)
+            return {
+                "link": str(link),
+                "target": target_buf.value,
+                "args": args_buf.value,
+                "workdir": workdir_buf.value,
+            }
+        finally:
+            if persist_ptr.value:
+                _release(persist_ptr)
+            if link_ptr.value:
+                _release(link_ptr)
+            try:
+                if init_hr in (0, 1):
+                    _ole32.CoUninitialize()
+            except Exception:
+                pass
+
+
+def read_shortcut(path):
+    """Cross-platform facade: returns dict on Windows, None elsewhere."""
+    if os.name != "nt":
+        return None
+    try:
+        return read_windows_shortcut(path)
+    except Exception:
+        return None
+
+
 def _make_windows(name, desktop_only, start_menu):
     target = _venv_python(windowed=True)
     if not target.exists():

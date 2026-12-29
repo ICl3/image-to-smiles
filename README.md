@@ -10,9 +10,12 @@
         → 在画板中微调 → 一键导出
 ```
 
-当前版本：v1.3.0 · [更新记录](CHANGELOG.md) · [安全说明](SECURITY.md)
+当前版本：v1.3.1 · [更新记录](CHANGELOG.md) · [安全说明](SECURITY.md)
 
-## 安装（只需一次）
+## 安装（首次安装）
+
+> **已经装过旧版？** 不要重新安装。下载新版 zip、解压后双击 **`升级图片转SMILES.bat`**，
+> 一键原地更新（保留 venv、模型、识别数据和设置）。详见下面「升级」。
 
 1. 双击 `安装图片转SMILES.bat`，打开图形安装向导
    - 自动检测已有的 Python 环境：有兼容环境就直接复用，不重复安装
@@ -36,22 +39,44 @@
    - 隐藏启动（只进托盘，等同开机自启的效果）：`venv\Scripts\python.exe scripts\desktop.py --minimized`
    - 桌面版与云端共用 Flask 后端；云端没有安装 MolScribe 时前端会自动禁用快速模式并改用 DECIMER
 
-## 升级（保留原环境，不产生第二份）
+## 升级（一键原地更新，保留原环境与数据）
 
 这个软件是"绿色目录"式的：`venv/`、`molscribe_trial/`、`data/` 都在应用目录里，DECIMER 模型权重在
-`C:\Users\<用户名>\.data\DECIMER-V2`（所有版本共用）；没有写注册表的卸载项。**推荐原地升级**：
+`C:\Users\<用户名>\.data\DECIMER-V2`（所有版本共用）；没有写注册表的卸载项。
 
-1. 托盘菜单「退出」旧版（不要直接覆盖正在运行的文件）。
-2. 可选但建议：备份旧目录，至少备份 `data/`；设置文件在 `%LOCALAPPDATA%\ImageToSMILES\settings.json`。
-3. 解压新版 zip 到临时目录，把解压出的文件/文件夹**复制覆盖到旧目录**。
-   不要删除旧目录里的 `venv/`、`molscribe_trial/`、`data/`、`test_images/`（新版 zip 本身不含这些）。
-4. 双击旧目录里的 `安装图片转SMILES.bat`（旧版 v1.1 也可用 `setup.bat`）：检测到已有环境会复用，
-   只补装新增依赖（v1.3 新增 `pystray` 等）并更新桌面快捷方式，不会重下模型、不会重建 2GB 环境。
-   如果旧目录原本没有 `安装图片转SMILES.bat`，复制新版文件后就会有了。
-5. 从桌面快捷方式启动；如之前开过开机自启，进设置关一次再开，确保记录的是当前路径。
+**从 v1.3.1 起升级只需三步：**
 
-**不要**把新版解压到一个新文件夹后又运行安装向导：那会在新目录再建一套约 2GB 的 `venv` 和
+1. **退出旧版**：右键任务栏右下角托盘图标 →「退出」（关闭窗口只是隐藏，不算退出）。
+   旧版 v1.1 没有托盘，关闭它的命令行窗口和浏览器页面即可。升级工具也会检测正在运行的旧版并提示。
+2. **下载新版 zip → 解压到任意临时文件夹**（例如桌面或下载目录）。
+3. **双击解压出来的 `升级图片转SMILES.bat`**，在窗口里选「当前使用」的旧版（自动检测；没找到可手动选文件夹），
+   点「一键更新到 v1.3.1」。剩下的全自动：
+
+   - 先把旧版的程序文件和 `data/` 备份到 `%LOCALAPPDATA%\ImageToSMILES\backups\`；
+   - 只覆盖程序文件、脚本、文档和图标；**不动** `venv/`、模型权重、`molscribe_trial/`、`data/`、
+     `%LOCALAPPDATA%\ImageToSMILES\settings.json` 和开机自启设置；
+   - 复用旧目录的 `venv`，运行新版 `setup.bat` 只补装新增依赖并做环境校验（不重下 DECIMER、不重建 2GB 环境）；
+   - 自动更新桌面快捷方式，并启动新版；
+   - 更新成功后，刚才解压的“新版安装包”文件夹可以直接删掉（更新器会提示）。
+
+更新日志在 `%LOCALAPPDATA%\ImageToSMILES\logs\`。如果更新失败，窗口会给出原因和备份位置，可点「恢复备份」
+回到更新前；旧版程序文件已自动备份，不会丢 `data/`。旧版完全没装 MolScribe 时，本次更新会顺带补装第二引擎
+（约 1.08 GB 下载 + 环境，视网速可能要 10–30 分钟）；已有 MolScribe 时通常 1–5 分钟。
+
+**不要**把新版解压到一个新文件夹后又运行 `安装图片转SMILES.bat`：那会在新目录再建一套约 2GB 的 `venv` 和
 第二个快捷方式，变成两个版本抢空间。只有旧环境已经损坏时，才建议在新目录全新安装。
+
+**手动兜底**（升级工具用不了时）：解压新版，把里面的文件/文件夹复制覆盖到旧目录（保留旧目录的 `venv/`、
+`molscribe_trial/`、`data/`），再双击旧目录的 `安装图片转SMILES.bat`；如之前开过开机自启，进设置关一次再开，
+确保记录的是当前路径。命令行也可直接更新：
+
+```
+python scripts\upgrade_app.py --list
+python scripts\upgrade_app.py --target "旧版目录" --no-launch
+python scripts\upgrade_app.py --rollback "备份.zip" --target "旧版目录"
+```
+
+（`--target` 从解压出的新包目录里运行；升级工具本身只用 Python 标准库，系统里有 Python 3.9+ 即可。）
 
 卸载：设置里关闭开机自启 → 托盘「退出」→ 删除整个应用目录；模型权重目录
 `C:\Users\<用户名>\.data\DECIMER-V2` 可保留给其他版本用，不再需要时再删。
@@ -158,7 +183,7 @@
 - **开机自启/热键/截图不搞可疑手法**：`HKCU\...\Run` 写的是 `pythonw.exe scripts\desktop.py
   --minimized`；热键用 `RegisterHotKey`（不装键盘钩子、不记录按键）；截图用系统截屏 API，
   临时文件识别后即删；没有计划任务、系统服务、隐藏 VBS 或常驻录屏。
-- **杀毒误报的边界**：v1.3.0 仍只发布**纯源码 zip**，不发布未签名的 `.exe` 安装器；
+- **杀毒误报的边界**：v1.3.1 仍只发布**纯源码 zip**，不发布未签名的 `.exe` 安装器；
   `make_shortcut.py` 已从“PowerShell 编码命令”改为纯 ctypes COM。唯一仍会启动隐藏
   PowerShell 的是「复制到 PPT」的 ChemDraw 自动化（`copy_to_ppt.ps1`，固定脚本、无网络
   请求，可用 `IOSM_PPT_COPY=0` 关闭）；这在高启发式杀软下仍可能被关注。本项目没有购买
@@ -244,7 +269,7 @@
 
 ## 新模型调研（2026-12）
 
-**结论：v1.3.0 不新增识别引擎，继续使用 DECIMER + MolScribe 双模型。**
+**结论：v1.3.1 不新增识别引擎，继续使用 DECIMER + MolScribe 双模型。**
 
 我们检索了 QQ 聊天记录/本地消息与公开论文、代码仓库，并实际把候选项装进隔离环境做了
 本项目 120 张基准测试（45 药物 + 48 缩写 + 27 多官能团/金属复杂图）：
@@ -306,6 +331,13 @@ OCSRGlyph 的进一步分析：在现有双模型**不一致的 20 张**图上�
   安全软件拦截注册表写入时，先看拦截提示再决定是否放行。
 - **杀毒软件报毒**：先核对发布页 `SHA256SUMS` 和报毒文件，见 [SECURITY.md](SECURITY.md)；
   只读识别/导出可先用 `--browser` 或设 `IOSM_PPT_COPY=0` 排查。
+- **升级时找不到旧版 / 提示旧版正在运行**：先确认旧版真的退出了——新版要右键托盘图标选「退出」，
+  不是点窗口右上角的 ×（那只是隐藏到托盘）；旧版 v1.1 要关掉命令行窗口和浏览器。工具会列出
+  桌面快捷方式、开机自启和常见位置找到的安装；装在特别的位置时点「选择其他文件夹…」手动指定
+  旧版根目录（里面应有 `scripts\` 和 `venv\`）。更新失败时窗口会显示备份位置和「恢复备份」按钮；
+  备份 zip 在 `%LOCALAPPDATA%\ImageToSMILES\backups\`，日志在同级 `logs\`。
+- **更新后旧版数据还在吗 / 会不会产生第二份**：升级是原地覆盖，`venv/`、模型权重、`data/`、
+  `molscribe_trial/`、设置和开机自启都不动；新版安装包解压目录在更新完成后可以删掉。
 - **创建快捷方式**：`venv\Scripts\python.exe scripts\make_shortcut.py`
 - **识别质量调优**：`venv\Scripts\python.exe scripts\benchmark.py --help`
   （改预处理/择优规则后跑 `--diff` 对比，防止越改越差；详见 CLAUDE.md）
@@ -333,8 +365,9 @@ PyTorch MolScribe 第二引擎 + RDKit（SMILES ↔ molfile ↔ SVG）+ **Ketche
 导出串行、输入尺寸/长度上限（详见 [SECURITY.md](SECURITY.md)）。
 
 安装/启动使用 Python 的 Tkinter 图形向导（`scripts/setup_gui.py`）与桌面启动器
-（`scripts/desktop.py`）。全部本地运行，截图不上传任何服务器；云端公开入口是另一套部署
-（`deploy/`），需显式开启公开模式。
+（`scripts/desktop.py`）；原地升级使用 `升级图片转SMILES.bat` + `scripts/upgrade_app.py`
+（自动发现旧版、备份、白名单覆盖、复用 venv、更新快捷方式，支持失败回滚）。全部本地运行，
+截图不上传任何服务器；云端公开入口是另一套部署（`deploy/`），需显式开启公开模式。
 
-> **未内置新识别引擎**：2026-12 调研的 OCSRGlyph 等候选没有带来增益，v1.3.0 继续使用
+> **未内置新识别引擎**：2026-12 调研的 OCSRGlyph 等候选没有带来增益，v1.3.1 继续使用
 > DECIMER + MolScribe 双模型（见上文「新模型调研」）。
